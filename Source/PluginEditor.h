@@ -5,6 +5,9 @@
 #include "PluginProcessor.h"
 #include "GUI/TR8SLookAndFeel.h"
 #include "GUI/TR8SDisplayComponent.h"
+#include "GUI/TR8SSpectrumMeter.h"
+#include "GUI/TR8SWaveOverview.h"
+#include "GUI/TR8SSampleLibrary.h"
 #include "GUI/TR8SUiSettings.h"
 
 class ReplicantTR8SAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -28,7 +31,7 @@ private:
     // ajusta o conjunto ao tamanho real, centrado, o que permite redimensionar livremente e usar
     // ecra inteiro em ecras 16:9 ou panoramicos sem deformar nem perder nitidez.
     static constexpr int kBaseH = 960;
-    static constexpr int kMinLogicalW = 1600;
+    static constexpr int kMinLogicalW = 1760;
     static constexpr int kMaxLogicalW = 2100;
     static constexpr int kMinWinW = 800;
     static constexpr int kMinWinH = 480;
@@ -50,12 +53,18 @@ private:
     void toggleFullscreen();
     void timerCallback() override;
     void handleStepPadClick(int stepIdx, const juce::ModifierKeys& mods);
+    void openSampleLibrary();
 
     ReplicantTR8SAudioProcessor& audioProcessor;
     ReplicantTR8S::TR8SLookAndFeel lookAndFeel;
     juce::ComponentBoundsConstrainer constrainer;
     Content content { *this };
     ReplicantTR8S::TR8SDisplayComponent lcdDisplay;
+    ReplicantTR8S::TR8SSpectrumMeter spectrumMeter { audioProcessor };
+    ReplicantTR8S::TR8SWaveOverview waveOverview { audioProcessor };
+    ReplicantTR8S::SampleLibraryPanel libraryPanel {
+        [this](const juce::File& f) { lcdDisplay.loadLibrarySample(f); },
+        [this]() { grabKeyboardFocus(); } };
     juce::TooltipWindow tooltipWindow { this, 700 };
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -111,6 +120,8 @@ private:
 
     // Scatter controls
     juce::TextButton scatterOnBtn { "SCATTER ON" };
+    juce::TextButton tempoMinusBtn { "-1" };
+    juce::TextButton tempoPlusBtn { "+1" };
     std::array<juce::TextButton, 8> scatterTypeBtns;
 
     // Transport & Variations

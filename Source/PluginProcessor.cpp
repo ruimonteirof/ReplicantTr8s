@@ -181,6 +181,7 @@ void ReplicantTR8SAudioProcessor::changeProgramName(int, const juce::String&) {}
 
 void ReplicantTR8SAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     engine.prepare(sampleRate, samplesPerBlock);
+    spectrumTap.setSampleRate(sampleRate);
 }
 
 void ReplicantTR8SAudioProcessor::releaseResources() {
@@ -212,7 +213,19 @@ void ReplicantTR8SAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
         }
     }
 
+    // Leitura passiva do estado do sequenciador (antes e depois), apenas para a visao geral da interface
+    const bool wasRunning = engine.isFirmwareLoaded() && engine.isPlaying();
+    const int stepBefore = engine.getCurrentStep();
+    const uint32_t blockStart = spectrumTap.getWriteIndex();
+
     engine.processBlock(buffer, midiMessages, hostIsPlaying, hostBpm, hostPpq);
+
+    spectrumTap.noteBlock(blockStart, buffer.getNumSamples(), wasRunning, stepBefore, engine.getCurrentStep());
+
+    // Leitura passiva da saida ja processada, apenas para o medidor e a visao geral da interface
+    if (buffer.getNumChannels() > 0)
+        spectrumTap.push(buffer.getReadPointer(0), buffer.getNumChannels() > 1 ? buffer.getReadPointer(1) : nullptr,
+                         buffer.getNumSamples());
 }
 
 bool ReplicantTR8SAudioProcessor::hasEditor() const { return true; }

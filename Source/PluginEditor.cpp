@@ -39,6 +39,9 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         repaint();
     };
     content.addAndMakeVisible(lcdDisplay);
+    content.addAndMakeVisible(spectrumMeter);
+    content.addAndMakeVisible(waveOverview);
+    lcdDisplay.onOpenLibrary = [this]() { openSampleLibrary(); };
 
     auto& apvts = audioProcessor.getAPVTS();
     auto& engine = audioProcessor.getEngine();
@@ -165,6 +168,19 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
     content.addAndMakeVisible(masterFilterKnob);
     content.addAndMakeVisible(masterDriveKnob);
     content.addAndMakeVisible(masterVolKnob);
+
+    tempoKnob.getProperties().set("bigDial", true);
+    auto nudgeTempo = [this](double delta) {
+        tempoKnob.setValue(juce::jlimit(tempoKnob.getMinimum(), tempoKnob.getMaximum(), tempoKnob.getValue() + delta),
+                           juce::sendNotificationSync);
+    };
+    for (auto* b : { &tempoMinusBtn, &tempoPlusBtn }) {
+        b->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff161e27));
+        b->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffd9e6f0));
+        content.addAndMakeVisible(*b);
+    }
+    tempoMinusBtn.onClick = [nudgeTempo]() { nudgeTempo(-1.0); };
+    tempoPlusBtn.onClick = [nudgeTempo]() { nudgeTempo(+1.0); };
 
     tempoAtt = std::make_unique<SliderAttachment>(apvts, "TEMPO_BPM", tempoKnob);
     shuffleAtt = std::make_unique<SliderAttachment>(apvts, "SHUFFLE", shuffleKnob);
@@ -309,6 +325,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
     content.addAndMakeVisible(langBtn);
 
     // Add Startup Firmware Modal Overlay on top of all controls when firmware is not yet loaded
+    content.addChildComponent(libraryPanel);
     content.addChildComponent(firmwareOverlay);
     firmwareOverlay.setVisible(!engine.isFirmwareLoaded());
 
@@ -372,6 +389,8 @@ void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
     }
 
     tempoKnob.setTooltip(tr("Tempo (BPM)", "Andamento (BPM)"));
+    tempoMinusBtn.setTooltip(tr("Tempo down by 1 BPM", "Andamento menos 1 BPM"));
+    tempoPlusBtn.setTooltip(tr("Tempo up by 1 BPM", "Andamento mais 1 BPM"));
     shuffleKnob.setTooltip(tr("Shuffle: swing amount", "Shuffle: quantidade de swing"));
     accentKnob.setTooltip(tr("Accent: strength of accented steps", "Acento: intensidade dos passos acentuados"));
     scatterDepthKnob.setTooltip(tr("Scatter depth", "Profundidade do Scatter"));
@@ -400,6 +419,7 @@ void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
     clearVarBtn.setTooltip(tr("Clear the current variation", "Limpar a varia\303\247\303\243o atual"));
 
     lcdDisplay.applyLanguage();
+    libraryPanel.applyLanguage();
     firmwareOverlay.applyLanguage();
     repaint();
 }
@@ -512,6 +532,8 @@ void ReplicantTR8SAudioProcessorEditor::openFirmwareFileChooser() {
 
 bool ReplicantTR8SAudioProcessorEditor::isInterestedInFileDrag(const juce::StringArray& files) {
     for (const auto& f : files) {
+        if (juce::File(f).isDirectory())
+            return true;
         if (f.endsWithIgnoreCase(".zip") || f.endsWithIgnoreCase(".bin")
             || f.endsWithIgnoreCase(".wav") || f.endsWithIgnoreCase(".aiff") || f.endsWithIgnoreCase(".aif")
             || f.endsWithIgnoreCase(".flac") || f.endsWithIgnoreCase(".mp3") || f.endsWithIgnoreCase(".ogg"))
@@ -525,6 +547,16 @@ void ReplicantTR8SAudioProcessorEditor::filesDropped(const juce::StringArray& fi
         return;
 
     juce::File f(files[0]);
+
+    // Uma pasta largada na janela passa a ser a biblioteca de amostras
+    if (f.isDirectory()) {
+        if (audioProcessor.getEngine().isFirmwareLoaded()) {
+            openSampleLibrary();
+            libraryPanel.setFolder(f, true);
+        }
+        return;
+    }
+
     if (f.hasFileExtension("zip;bin") || !audioProcessor.getEngine().isFirmwareLoaded()) {
         if (f.hasFileExtension("zip;bin")) {
             tryLoadFirmwareFromFile(f);
@@ -563,6 +595,9 @@ void ReplicantTR8SAudioProcessorEditor::filesDropped(const juce::StringArray& fi
 bool ReplicantTR8SAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
     // Atalhos: espaco = iniciar/parar; setas esquerda/direita = padrao; cima/baixo = kit
     if (key == juce::KeyPress::F11Key) { toggleFullscreen(); return true; }
+    if (key == juce::KeyPress::escapeKey && libraryPanel.isVisible()) { libraryPanel.close(); return true; }
+    if (libraryPanel.isVisible())
+        return false; // a biblioteca trata das suas teclas (pesquisa, setas)
     if (key == juce::KeyPress::escapeKey && (enlargedByUs || juce::Desktop::getInstance().getKioskModeComponent() != nullptr)) {
         toggleFullscreen();
         return true;
@@ -633,8 +668,8 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
     masterFxOnBtn.setColour(juce::TextButton::textColourOffId, fxBypassed ? juce::Colour(0xff7b8792) : juce::Colour(0xff38ff9c));
 
     bool scOn = eng.getMasterBus().isScatterActive();
-    scatterOnBtn.setColour(juce::TextButton::buttonColourId, scOn ? juce::Colour(0xfff2f5fa) : juce::Colour(0xff8f959c));
-    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colour(0xffd01f45) : juce::Colour(0xff2a2f36));
+    scatterOnBtn.setColour(juce::TextButton::buttonColourId, scOn ? juce::Colour(0xffff3b6e) : juce::Colour(0xff1b232d));
+    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colours::white : juce::Colour(0xffa9bccc));
 
     for (int i = 0; i < 8; ++i) {
         bool selType = (eng.getMasterBus().getScatterType() == (i + 1));
@@ -672,6 +707,12 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
     repaint();
 }
 
+void ReplicantTR8SAudioProcessorEditor::openSampleLibrary() {
+    const int ch = audioProcessor.getEngine().getSelectedChannel();
+    libraryPanel.openFor(juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + " - " + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[ch]),
+                         ReplicantTR8S::TR8SLookAndFeel::getChannelColour(ch));
+}
+
 void ReplicantTR8SAudioProcessorEditor::handleStepPadClick(int stepIdx, const juce::ModifierKeys& mods) {
     auto& eng = audioProcessor.getEngine();
     int targetTrack = editingAccentTrack ? TR8SFirmware::NUM_CHANNELS : eng.getSelectedChannel();
@@ -694,11 +735,16 @@ void ReplicantTR8SAudioProcessorEditor::contentMouseDown(const juce::MouseEvent&
 namespace {
 // Geometria partilhada entre a disposicao dos componentes e o desenho do painel.
 struct Geo {
-    int W = 1600;
+    int W = 1760;
     int x0 = 290;            // inicio da zona dos canais
     int rcW = 350;           // largura da coluna da direita
     int rcX = 0;             // inicio da coluna da direita
     int areaW = 0;           // largura da zona dos 11 canais
+
+    // Faixa superior: posicao (relativa a x0) e largura de cada seccao
+    static constexpr int kSecX[5] = { 0, 150, 234, 456, 602 };
+    static constexpr int kSecW[5] = { 150, 84, 222, 146, 290 };
+    static constexpr int kMeterOffset = 892;
 
     explicit Geo(int logicalW) : W(logicalW) {
         rcX = W - 20 - rcW;
@@ -707,8 +753,10 @@ struct Geo {
     int stripX(int ch) const { return x0 + (ch * areaW) / 11; }
     int stripW(int ch) const { return stripX(ch + 1) - stripX(ch); }
     int padW() const { return (W - 20 - x0) / 16; }
-    // Largura da seccao SCATTER (limitada: a grelha de tipos nao precisa de mais)
-    int scatterW() const { return std::min(areaW - 650, 88 + 4 * 56 + 12 + 14); }
+    int secX(int i) const { return x0 + kSecX[i]; }
+    int secW(int i) const { return kSecW[i]; }
+    int meterX() const { return x0 + kMeterOffset; }
+    int meterW() const { return std::max(0, std::min(380, areaW - kMeterOffset)); }
 };
 
 constexpr int kStripTop = 194;
@@ -779,25 +827,28 @@ void ReplicantTR8SAudioProcessorEditor::layoutContent() {
     for (int v = 0; v < 8; ++v) {
         const int col = v % 4;
         const int row = v / 4;
-        variationBtns[static_cast<size_t>(v)].setBounds(28 + col * 60, 612 + row * 60, 52, 52);
+        variationBtns[static_cast<size_t>(v)].setBounds(28 + col * 60, 566 + row * 56, 52, 48);
     }
 
-    // Faixa superior: ACCENT, REVERB, DELAY (nivel, tempo, realimentacao), MASTER FX, SCATTER
-    accentKnob.setBounds(x0 + 18, 80, 56, 56);
-    editAccentBtn.setBounds(x0 + 96, 92, 62, 32);
-    reverbKnob.setBounds(x0 + 170 + 17, 80, 56, 56);
-    delayKnob.setBounds(x0 + 260 + 14, 80, 56, 56);
-    delayTimeKnob.setBounds(x0 + 260 + 92, 80, 56, 56);
-    delayFeedbackKnob.setBounds(x0 + 260 + 170, 80, 56, 56);
-    masterFxOnBtn.setBounds(x0 + 500 + 14, 92, 52, 32);
-    masterFilterKnob.setBounds(x0 + 500 + 82, 80, 56, 56);
+    // Faixa superior: ACCENT, REVERB, DELAY (nivel, tempo, realimentacao), MASTER FX, SCATTER e medidor
+    accentKnob.setBounds(geo.secX(0) + 12, 80, 56, 56);
+    editAccentBtn.setBounds(geo.secX(0) + 82, 92, 60, 32);
+    reverbKnob.setBounds(geo.secX(1) + 14, 80, 56, 56);
+    delayKnob.setBounds(geo.secX(2) + 9, 80, 56, 56);
+    delayTimeKnob.setBounds(geo.secX(2) + 74 + 9, 80, 56, 56);
+    delayFeedbackKnob.setBounds(geo.secX(2) + 148 + 9, 80, 56, 56);
+    masterFxOnBtn.setBounds(geo.secX(3) + 10, 92, 52, 32);
+    masterFilterKnob.setBounds(geo.secX(3) + 72, 80, 56, 56);
 
-    const int scX = x0 + 650;
-    const int scW = geo.scatterW();
-    scatterDepthKnob.setBounds(scX + 14, 80, 56, 56);
-    const int cellW = juce::jmin(56, (scW - 88 - 14 - 12) / 4);
+    const int scX = geo.secX(4);
+    const int scW = geo.secW(4);
+    scatterDepthKnob.setBounds(scX + 7, 80, 56, 56);
+    const int cellW = juce::jmin(54, (scW - 74 - 10) / 4 - 4);
     for (int i = 0; i < 8; ++i)
-        scatterTypeBtns[static_cast<size_t>(i)].setBounds(scX + 88 + (i % 4) * (cellW + 4), 84 + (i / 4) * 36, cellW, 30);
+        scatterTypeBtns[static_cast<size_t>(i)].setBounds(scX + 74 + (i % 4) * (cellW + 4), 84 + (i / 4) * 36, cellW, 30);
+
+    spectrumMeter.setVisible(geo.meterW() >= 120);
+    spectrumMeter.setBounds(geo.meterX() + 14, 76, std::max(10, geo.meterW() - 28), 108);
 
     // Canais
     for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
@@ -823,20 +874,23 @@ void ReplicantTR8SAudioProcessorEditor::layoutContent() {
         strip.instPadBtn.setBounds(sx + 8, 688, sw - 16, 34);
     }
 
-    // Coluna da direita: LCD, tempo, shuffle e pad de scatter
-    lcdDisplay.setBounds(geo.rcX, 42, geo.rcW, 386);
+    // Coluna da direita: visor, cartao de tempo e shuffle, pad de scatter
+    lcdDisplay.setBounds(geo.rcX, 42, geo.rcW, 444);
 
-    ledTempoRect = juce::Rectangle<float>(static_cast<float>(geo.rcX + 12), 444.0f, 132.0f, 50.0f);
-    tempoKnob.setBounds(geo.rcX + 24, 524, 120, 120);
-    shuffleKnob.setBounds(geo.rcX + 236, 500, 64, 64);
-    scatterOnBtn.setBounds(geo.rcX + 236, 640, 92, 82);
+    tempoKnob.setBounds(geo.rcX + 16, 522, 112, 112);
+    shuffleKnob.setBounds(geo.rcX + 186, 526, 64, 64);
+    tempoMinusBtn.setBounds(geo.rcX + 168, 600, 76, 28);
+    tempoPlusBtn.setBounds(geo.rcX + 252, 600, 76, 28);
+    scatterOnBtn.setBounds(geo.rcX, 650, geo.rcW, 56);
 
     // Rodape: start/stop e passos
     startStopBtn.setBounds(52, 800, 166, 84);
+    waveOverview.setBounds(28, 706, 234, 70);
     const int padW = geo.padW();
     for (int s = 0; s < 16; ++s)
         stepPadRects[static_cast<size_t>(s)] = juce::Rectangle<int>(x0 + s * padW, 792, padW - 8, 96);
 
+    libraryPanel.setBounds(content.getLocalBounds());
     firmwareOverlay.setBounds(content.getLocalBounds());
 }
 
@@ -896,30 +950,44 @@ void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
     g.drawText("VOLUME", 33, 52, 104, 18, juce::Justification::centred, false);
     g.drawText("DRIVE", 153, 52, 104, 18, juce::Justification::centred, false);
 
-    struct Sec { const char* title; int x; int w; };
-    const Sec sections[5] = { { "ACCENT", x0, 170 }, { "REVERB", x0 + 170, 90 }, { "DELAY", x0 + 260, 240 },
-                              { "MASTER FX", x0 + 500, 150 }, { "SCATTER", x0 + 650, geo.scatterW() } };
-    for (const auto& sec : sections) {
-        drawCard(juce::Rectangle<float>(static_cast<float>(sec.x + 2), 46.0f, static_cast<float>(sec.w - 4), 146.0f), 8.0f, 0xff14181d);
+    const char* kSecTitles[5] = { "ACCENT", "REVERB", "DELAY", "MASTER FX", "SCATTER" };
+    for (int i = 0; i < 5; ++i) {
+        const int sx = geo.secX(i);
+        const int sw = geo.secW(i);
+        drawCard(juce::Rectangle<float>(static_cast<float>(sx + 2), 46.0f, static_cast<float>(sw - 4), 146.0f), 10.0f, 0xff12171d);
         juce::Font tf(juce::FontOptions(12.5f, juce::Font::bold));
         tf.setExtraKerningFactor(0.08f);
         g.setFont(tf);
         g.setColour(labelCol);
-        g.drawText(sec.title, sec.x, 50, sec.w, 20, juce::Justification::centred, false);
+        g.drawText(kSecTitles[i], sx, 50, sw, 20, juce::Justification::centred, false);
+    }
+    // Cartao do medidor de espetro
+    if (geo.meterW() >= 120) {
+        drawCard(juce::Rectangle<float>(static_cast<float>(geo.meterX() + 2), 46.0f, static_cast<float>(geo.meterW() - 4), 146.0f), 10.0f, 0xff12171d);
+        juce::Font tf(juce::FontOptions(12.5f, juce::Font::bold));
+        tf.setExtraKerningFactor(0.08f);
+        g.setFont(tf);
+        g.setColour(labelCol);
+        g.drawText(tr("SPECTRUM", "ESPETRO"), geo.meterX(), 50, geo.meterW(), 20, juce::Justification::centred, false);
     }
 
-    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xffa9b3be));
-    g.drawText("LEVEL", x0 + 18, 138, 56, 14, juce::Justification::centred, false);
-    g.drawText("LEVEL", x0 + 187, 138, 56, 14, juce::Justification::centred, false);
-    g.drawText("LEVEL", x0 + 274, 138, 56, 14, juce::Justification::centred, false);
-    g.drawText("TIME", x0 + 352, 138, 56, 14, juce::Justification::centred, false);
-    g.drawText("FEEDBACK", x0 + 426, 138, 64, 14, juce::Justification::centred, false);
-    g.drawText("LPF / HPF", x0 + 574, 138, 72, 14, juce::Justification::centred, false);
-    g.drawText("DEPTH", x0 + 650 + 14, 138, 56, 14, juce::Justification::centred, false);
-
-    // Leituras digitais por baixo dos potenciometros
     {
+        const int ax = geo.secX(0) + 12;
+        const int rx = geo.secX(1) + 14;
+        const int d0 = geo.secX(2) + 9;
+        const int fx = geo.secX(3) + 72;
+        const int sx = geo.secX(4) + 7;
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffa9b3be));
+        g.drawText("LEVEL", ax, 138, 56, 14, juce::Justification::centred, false);
+        g.drawText("LEVEL", rx, 138, 56, 14, juce::Justification::centred, false);
+        g.drawText("LEVEL", d0, 138, 56, 14, juce::Justification::centred, false);
+        g.drawText("TIME", d0 + 74, 138, 56, 14, juce::Justification::centred, false);
+        g.drawText("FEEDBACK", d0 + 148 - 6, 138, 68, 14, juce::Justification::centred, false);
+        g.drawText("LPF / HPF", fx - 8, 138, 72, 14, juce::Justification::centred, false);
+        g.drawText("DEPTH", sx, 138, 56, 14, juce::Justification::centred, false);
+
+        // Leituras digitais por baixo dos potenciometros
         auto pct = [](const juce::Slider& sl) { return juce::String(juce::roundToInt(static_cast<float>(sl.getValue()) * 100.0f)) + "%"; };
         static const char* kDiv[6] = { "1/16", "1/8T", "1/8", "1/8.", "1/4", "1/4." };
         const double f = masterFilterKnob.getValue();
@@ -928,14 +996,14 @@ void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
                        : "HPF " + juce::String(juce::roundToInt(static_cast<float>(f - 0.5) * 200.0f)) + "%");
         g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
         g.setColour(juce::Colour(0xff7fe7ff));
-        g.drawText(pct(accentKnob), x0 + 18, 158, 56, 16, juce::Justification::centred, false);
-        g.drawText(pct(reverbKnob), x0 + 187, 158, 56, 16, juce::Justification::centred, false);
-        g.drawText(pct(delayKnob), x0 + 274, 158, 56, 16, juce::Justification::centred, false);
+        g.drawText(pct(accentKnob), ax, 158, 56, 16, juce::Justification::centred, false);
+        g.drawText(pct(reverbKnob), rx, 158, 56, 16, juce::Justification::centred, false);
+        g.drawText(pct(delayKnob), d0, 158, 56, 16, juce::Justification::centred, false);
         g.drawText(kDiv[juce::jlimit(0, 5, juce::roundToInt(static_cast<float>(delayTimeKnob.getValue()) * 5.0f))],
-                   x0 + 352, 158, 56, 16, juce::Justification::centred, false);
-        g.drawText(pct(delayFeedbackKnob), x0 + 430, 158, 56, 16, juce::Justification::centred, false);
-        g.drawText(fText, x0 + 574, 158, 72, 16, juce::Justification::centred, false);
-        g.drawText(pct(scatterDepthKnob), x0 + 650 + 14, 158, 56, 16, juce::Justification::centred, false);
+                   d0 + 74, 158, 56, 16, juce::Justification::centred, false);
+        g.drawText(pct(delayFeedbackKnob), d0 + 148, 158, 56, 16, juce::Justification::centred, false);
+        g.drawText(fText, fx - 8, 158, 72, 16, juce::Justification::centred, false);
+        g.drawText(pct(scatterDepthKnob), sx, 158, 56, 16, juce::Justification::centred, false);
     }
 
     // 4. Painel de informacao (coluna da esquerda)
@@ -978,7 +1046,7 @@ void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
 
     // Painel de ajuda
     {
-        juce::Rectangle<float> help(20.0f, 404.0f, 250.0f, 172.0f);
+        juce::Rectangle<float> help(20.0f, 404.0f, 250.0f, 132.0f);
         drawCard(help, 10.0f, 0xff12161b);
         g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
         g.setColour(juce::Colour(0xff00e5ff));
@@ -993,12 +1061,21 @@ void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
                             "Passos: clique = ligar/desligar, bot\303\243o direito ou Shift = flam, Alt = fraco.\n"
                             "Teclas: espa\303\247o = iniciar/parar, setas = padr\303\243o e kit, F11 = ecr\303\243 inteiro.\n"
                             "BIBLIOT. (LCD): escolha a pasta com as suas amostras (bateria de house) e percorra-as."),
-                         juce::Rectangle<int>(32, 430, 226, 140), juce::Justification::topLeft, 6, 1.0f);
+                         juce::Rectangle<int>(32, 428, 226, 104), juce::Justification::topLeft, 8, 1.0f);
     }
 
     g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
     g.setColour(labelCol);
-    g.drawText(tr("VARIATION", "VARIA\303\207\303\203O"), 28, 590, 232, 18, juce::Justification::centred, false);
+    g.drawText(tr("VARIATION", "VARIA\303\207\303\203O"), 28, 544, 232, 18, juce::Justification::centred, false);
+
+    // Visao geral do compasso (forma de onda com marcadores de passo e batida)
+    {
+        juce::Rectangle<float> ov(20.0f, 682.0f, 250.0f, 104.0f);
+        drawCard(ov, 10.0f, 0xff12161b);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff00e5ff));
+        g.drawText(tr("BAR OVERVIEW", "VIS\303\203O GERAL DO COMPASSO"), 34, 686, 220, 16, juce::Justification::centredLeft, false);
+    }
 
     // 5. Faixa dos canais: etiquetas, separadores de grupo e desenho de cada coluna
     {
@@ -1079,28 +1156,34 @@ void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
         g.drawText(shortTone, sx + 4, 668, sw - 8, 14, juce::Justification::centred, true);
     }
 
-    // 6. Coluna da direita: tempo com anel verde, shuffle e legenda do scatter
+    // 6. Coluna da direita: cartao de tempo e shuffle, legenda do pad de scatter
     {
-        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+        drawCard(juce::Rectangle<float>(static_cast<float>(geo.rcX), 498.0f, static_cast<float>(geo.rcW), 144.0f), 14.0f, 0xff12171d);
+
+        juce::Font tf(juce::FontOptions(12.5f, juce::Font::bold));
+        tf.setExtraKerningFactor(0.08f);
+        g.setFont(tf);
         g.setColour(labelCol);
-        g.drawText("TEMPO", geo.rcX + 12, 498, 132, 18, juce::Justification::centred, false);
-        g.drawText("SHUFFLE", geo.rcX + 226, 478, 84, 18, juce::Justification::centred, false);
+        g.drawText("TEMPO", geo.rcX + 18, 504, 110, 16, juce::Justification::centredLeft, false);
+        g.drawText("SHUFFLE", geo.rcX + 168, 504, 100, 16, juce::Justification::centredLeft, false);
 
-        ReplicantTR8S::TR8SLookAndFeel::drawSevenSegmentNumber(
-            g, ledTempoRect, eng.getTempoBpm(), juce::Colour(0xffff2438));
-
-        const auto tb = tempoKnob.getBounds().toFloat();
-        const float ringR = tb.getWidth() * 0.5f + 8.0f;
-        const auto c = tb.getCentre();
+        // Estado de reproducao ao lado do titulo do tempo
         const bool running = eng.isPlaying();
-        g.setColour(juce::Colour(0xff22ff88).withAlpha(running ? 0.30f : 0.16f));
-        g.drawEllipse(c.x - ringR - 2.0f, c.y - ringR - 2.0f, (ringR + 2.0f) * 2.0f, (ringR + 2.0f) * 2.0f, 9.0f);
-        g.setColour(juce::Colour(0xff22ff88).withAlpha(running ? 1.0f : 0.7f));
-        g.drawEllipse(c.x - ringR, c.y - ringR, ringR * 2.0f, ringR * 2.0f, 4.0f);
+        g.setColour(running ? juce::Colour(0xff22ff88) : juce::Colour(0xff4a5560));
+        g.fillEllipse(static_cast<float>(geo.rcX + 70), 508.0f, 8.0f, 8.0f);
 
-        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-        g.setColour(juce::Colour(0xffa9b3be));
-        g.drawText(tr("SCATTER PAD", "PAD DE SCATTER"), geo.rcX + 226, 724, 112, 14, juce::Justification::centred, false);
+        g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffffb347));
+        g.drawText(juce::String(juce::roundToInt(static_cast<float>(shuffleKnob.getValue()) * 100.0f)) + "%",
+                   geo.rcX + 268, 534, 64, 26, juce::Justification::centredLeft, false);
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff8d99a6));
+        g.drawText(tr("SWING", "SWING"), geo.rcX + 268, 558, 64, 14, juce::Justification::centredLeft, false);
+
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff8d99a6));
+        g.drawText(tr("SCATTER PAD: press to turn the chopping effect on or off", "PAD DE SCATTER: ligar ou desligar o efeito de corte"),
+                   geo.rcX, 710, geo.rcW, 14, juce::Justification::centred, false);
     }
 
     // 7. Banner de alvo do sequenciador

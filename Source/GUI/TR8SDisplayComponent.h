@@ -17,6 +17,9 @@ public:
     void refreshSelectorsFromEngine();
     void openSampleFileChooserForChannel(int ch);
 
+    // Carrega uma amostra da biblioteca no instrumento selecionado e toca-a
+    void loadLibrarySample(const juce::File& file);
+
     // Navegacao entre kits e padroes (botoes anterior/seguinte e atalhos de teclado)
     void stepKit(int delta);
     void stepPattern(int delta);
@@ -25,13 +28,11 @@ public:
     void applyLanguage();
 
     std::function<void()> onStateChanged;
+    std::function<void()> onOpenLibrary;
 
 private:
     void openKitBrowser();
     void openPatternBrowser();
-    void openSampleLibrary();
-    void chooseLibraryFolder();
-    void loadLibrarySample(const juce::File& file);
 
     ReplicantTR8SAudioProcessor& processor;
 
@@ -59,7 +60,6 @@ private:
     juce::TextButton clearSampleBtn { "CLR" };
 
     std::unique_ptr<juce::FileChooser> fileChooser;
-    std::unique_ptr<juce::FileChooser> folderChooser;
 };
 
 } // namespace ReplicantTR8S

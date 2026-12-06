@@ -4,12 +4,12 @@
 namespace ReplicantTR8S {
 
 TR8SLookAndFeel::TR8SLookAndFeel() {
-    setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff0b1218));
-    setColour(juce::ComboBox::textColourId, juce::Colour(0xff7ff7ff));
-    setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff24485c));
-    setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff101820));
-    setColour(juce::PopupMenu::textColourId, juce::Colour(0xffd0f4ff));
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff1f5a73));
+    setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xff10161d));
+    setColour(juce::ComboBox::textColourId, juce::Colour(0xffe8f1f8));
+    setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff2a3745));
+    setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff10161d));
+    setColour(juce::PopupMenu::textColourId, juce::Colour(0xffd9e6f0));
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, juce::Colour(0xff1b4a5c));
 }
 
 juce::Colour TR8SLookAndFeel::getChannelColour(int ch) {
@@ -32,64 +32,72 @@ juce::Colour TR8SLookAndFeel::getChannelColour(int ch) {
 void TR8SLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPos, float rotaryStartAngle, float rotaryEndAngle,
                                        juce::Slider& slider) {
-    float radius = static_cast<float>(juce::jmin(width, height)) * 0.42f;
-    float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
-    float cy = static_cast<float>(y) + static_cast<float>(height) * 0.5f;
-    float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
+    // Potenciometro moderno: arco de valor na cor de destaque, corpo plano escuro e indicador.
+    // Se o slider tiver a propriedade "bigDial", desenha tambem o valor numerico ao centro.
+    const bool big = slider.getProperties().contains("bigDial");
+    const float size = static_cast<float>(juce::jmin(width, height));
+    const float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
+    const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.5f;
+    const float stroke = big ? 8.0f : juce::jmax(2.8f, size * 0.065f);
+    const float radius = size * 0.5f - stroke * 0.5f - (big ? 3.0f : 2.0f);
+    const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
 
-    juce::Colour accentCol = slider.findColour(juce::Slider::rotarySliderFillColourId);
-    if (accentCol.isTransparent())
-        accentCol = juce::Colour(0xff00e5ff);
+    juce::Colour accent = slider.findColour(juce::Slider::rotarySliderFillColourId);
+    if (accent.isTransparent())
+        accent = juce::Colour(0xff00e5ff);
+    if (!slider.isEnabled())
+        accent = accent.withSaturation(0.1f);
 
-    // 1. Outer tick marks
-    int numTicks = 11;
-    for (int i = 0; i < numTicks; ++i) {
-        float t = static_cast<float>(i) / static_cast<float>(numTicks - 1);
-        float a = rotaryStartAngle + t * (rotaryEndAngle - rotaryStartAngle) - juce::MathConstants<float>::halfPi;
-        float r1 = radius * 1.06f;
-        float r2 = radius * ((i == 0 || i == 5 || i == 10) ? 1.22f : 1.15f);
-        g.setColour(t <= sliderPos ? accentCol.withAlpha(0.85f) : juce::Colour(0xff58626c));
-        g.drawLine(cx + std::cos(a) * r1, cy + std::sin(a) * r1,
-                   cx + std::cos(a) * r2, cy + std::sin(a) * r2,
-                   (i == 0 || i == 5 || i == 10) ? 1.5f : 1.0f);
+    const juce::PathStrokeType roundStroke(stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+
+    // Calha do arco
+    juce::Path track;
+    track.addCentredArc(cx, cy, radius, radius, 0.0f, rotaryStartAngle, rotaryEndAngle, true);
+    g.setColour(juce::Colour(0xff222a33));
+    g.strokePath(track, roundStroke);
+
+    // Arco de valor com brilho suave
+    if (sliderPos > 0.003f) {
+        juce::Path val;
+        val.addCentredArc(cx, cy, radius, radius, 0.0f, rotaryStartAngle, angle, true);
+        g.setColour(accent.withAlpha(0.20f));
+        g.strokePath(val, juce::PathStrokeType(stroke + 5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(accent);
+        g.strokePath(val, roundStroke);
     }
 
-    // 2. Drop shadow
-    g.setColour(juce::Colours::black.withAlpha(0.65f));
-    g.fillEllipse(cx - radius + 1.5f, cy - radius + 2.5f, radius * 2.0f, radius * 2.0f);
+    // Corpo
+    const float bodyR = radius - stroke * 0.5f - (big ? 9.0f : 4.0f);
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillEllipse(cx - bodyR, cy - bodyR + 2.0f, bodyR * 2.0f, bodyR * 2.0f);
+    juce::ColourGradient body(juce::Colour(0xff2d353f), cx, cy - bodyR, juce::Colour(0xff151a20), cx, cy + bodyR, false);
+    g.setGradientFill(body);
+    g.fillEllipse(cx - bodyR, cy - bodyR, bodyR * 2.0f, bodyR * 2.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.09f));
+    g.drawEllipse(cx - bodyR + 0.6f, cy - bodyR + 0.6f, bodyR * 2.0f - 1.2f, bodyR * 2.0f - 1.2f, 1.0f);
 
-    // 3. Fluted dark rubber skirt
-    juce::ColourGradient skirtGrad(juce::Colour(0xff343a42), cx - radius * 0.5f, cy - radius * 0.5f,
-                                   juce::Colour(0xff14171b), cx + radius * 0.5f, cy + radius * 0.5f, true);
-    g.setGradientFill(skirtGrad);
-    g.fillEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+    if (!big) {
+        // Indicador
+        const float sa = std::sin(angle);
+        const float ca = -std::cos(angle);
+        g.setColour(juce::Colours::white);
+        g.drawLine(cx + sa * bodyR * 0.32f, cy + ca * bodyR * 0.32f, cx + sa * bodyR * 0.88f, cy + ca * bodyR * 0.88f,
+                   juce::jmax(2.2f, size * 0.05f));
+    } else {
+        // Ponto indicador no arco e valor ao centro
+        g.setColour(juce::Colours::white);
+        const float dotR = stroke * 0.55f;
+        g.fillEllipse(cx + std::sin(angle) * radius - dotR, cy - std::cos(angle) * radius - dotR, dotR * 2.0f, dotR * 2.0f);
 
-    g.setColour(juce::Colour(0xff0a0c0e));
-    g.drawEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f, 1.3f);
-
-    // Knurling ridges around skirt
-    g.setColour(juce::Colour(0xff454d57).withAlpha(0.45f));
-    for (int i = 0; i < 16; ++i) {
-        float ka = angle + i * (juce::MathConstants<float>::twoPi / 16.0f);
-        g.drawLine(cx + std::cos(ka) * (radius * 0.76f), cy + std::sin(ka) * (radius * 0.76f),
-                   cx + std::cos(ka) * (radius * 0.96f), cy + std::sin(ka) * (radius * 0.96f), 1.0f);
+        g.setColour(juce::Colours::white);
+        g.setFont(juce::Font(juce::FontOptions(bodyR * 0.62f, juce::Font::bold)));
+        g.drawText(juce::String(slider.getValue(), 1), juce::Rectangle<float>(cx - bodyR, cy - bodyR * 0.52f, bodyR * 2.0f, bodyR * 0.86f),
+                   juce::Justification::centred, false);
+        g.setColour(accent);
+        g.setFont(juce::Font(juce::FontOptions(bodyR * 0.2f, juce::Font::bold)));
+        g.drawText("BPM", juce::Rectangle<float>(cx - bodyR, cy + bodyR * 0.30f, bodyR * 2.0f, bodyR * 0.3f),
+                   juce::Justification::centred, false);
     }
-
-    // 4. Inner brushed metallic cap
-    float innerR = radius * 0.72f;
-    juce::ColourGradient capGrad(juce::Colour(0xff4a525d), cx - innerR, cy - innerR,
-                                 juce::Colour(0xff1e2329), cx + innerR, cy + innerR, false);
-    g.setGradientFill(capGrad);
-    g.fillEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f);
-
-    g.setColour(accentCol.withAlpha(0.4f));
-    g.drawEllipse(cx - innerR, cy - innerR, innerR * 2.0f, innerR * 2.0f, 1.0f);
-
-    // 5. Crisp white TR-8S pointer line
-    juce::Path pointer;
-    pointer.addRoundedRectangle(-1.6f, -radius * 0.95f, 3.2f, radius * 0.62f, 1.2f);
-    g.setColour(juce::Colours::white);
-    g.fillPath(pointer, juce::AffineTransform::rotation(angle).translated(cx, cy));
 }
 
 void TR8SLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
@@ -148,39 +156,39 @@ void TR8SLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int widt
 void TR8SLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& backgroundColour,
                                            bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) {
     auto r = button.getLocalBounds().toFloat().reduced(0.5f);
-    const float corner = juce::jmin(6.0f, r.getHeight() * 0.24f);
+    const float corner = juce::jmin(9.0f, r.getHeight() * 0.32f);
 
     juce::Colour c = backgroundColour;
-    if (shouldDrawButtonAsDown)             c = c.darker(0.25f);
-    else if (shouldDrawButtonAsHighlighted) c = c.brighter(0.12f);
+    if (shouldDrawButtonAsDown)             c = c.darker(0.22f);
+    else if (shouldDrawButtonAsHighlighted) c = c.brighter(0.14f);
 
-    juce::ColourGradient grad(c.brighter(0.10f), r.getX(), r.getY(),
-                              c.darker(0.20f), r.getX(), r.getBottom(), false);
+    juce::ColourGradient grad(c.brighter(0.06f), r.getX(), r.getY(), c.darker(0.10f), r.getX(), r.getBottom(), false);
     g.setGradientFill(grad);
     g.fillRoundedRectangle(r, corner);
 
-    g.setColour(juce::Colours::black.withAlpha(0.6f));
-    g.drawRoundedRectangle(r, corner, 1.2f);
-    g.setColour(juce::Colours::white.withAlpha(0.07f));
-    g.drawRoundedRectangle(r.reduced(1.3f), juce::jmax(1.0f, corner - 1.0f), 1.0f);
+    g.setColour(c.brighter(0.35f).withAlpha(0.30f));
+    g.drawRoundedRectangle(r, corner, 1.0f);
 }
 
 void TR8SLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool /*isButtonDown*/,
                                    int /*buttonX*/, int /*buttonY*/, int /*buttonW*/, int /*buttonH*/,
                                    juce::ComboBox& box) {
     juce::Rectangle<float> r(0.5f, 0.5f, static_cast<float>(width) - 1.0f, static_cast<float>(height) - 1.0f);
+    const float corner = juce::jmin(8.0f, r.getHeight() * 0.32f);
     g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
-    g.fillRoundedRectangle(r, 3.0f);
+    g.fillRoundedRectangle(r, corner);
     g.setColour(box.findColour(juce::ComboBox::outlineColourId));
-    g.drawRoundedRectangle(r, 3.0f, 1.2f);
+    g.drawRoundedRectangle(r, corner, 1.0f);
 
-    // Small down arrow
+    // Seta em forma de chevron
+    const float ax = static_cast<float>(width) - 14.0f;
+    const float ay = static_cast<float>(height) * 0.5f;
     juce::Path arrow;
-    float ax = static_cast<float>(width) - 12.0f;
-    float ay = static_cast<float>(height) * 0.5f;
-    arrow.addTriangle(ax - 3.5f, ay - 2.0f, ax + 3.5f, ay - 2.0f, ax, ay + 3.0f);
-    g.setColour(box.findColour(juce::ComboBox::textColourId));
-    g.fillPath(arrow);
+    arrow.startNewSubPath(ax - 4.0f, ay - 2.0f);
+    arrow.lineTo(ax, ay + 2.5f);
+    arrow.lineTo(ax + 4.0f, ay - 2.0f);
+    g.setColour(box.findColour(juce::ComboBox::textColourId).withAlpha(0.8f));
+    g.strokePath(arrow, juce::PathStrokeType(1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 juce::Font TR8SLookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {

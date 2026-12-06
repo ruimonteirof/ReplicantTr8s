@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "DSP/TR8SEngine.h"
+#include "DSP/SpectrumTap.h"
 
 class ReplicantTR8SAudioProcessor : public juce::AudioProcessor {
 public:
@@ -39,6 +40,9 @@ public:
     ReplicantTR8S::TR8SEngine& getEngine() { return engine; }
     const ReplicantTR8S::TR8SEngine& getEngine() const { return engine; }
 
+    // Leitura passiva da saida para o medidor de espetro (nao altera o audio)
+    const ReplicantTR8S::SpectrumTap& getSpectrumTap() const { return spectrumTap; }
+
     void syncParametersFromEngineKit();
     void pushParametersToEngine();
 
@@ -55,6 +59,7 @@ public:
 private:
     juce::AudioProcessorValueTreeState apvts;
     ReplicantTR8S::TR8SEngine engine;
+    ReplicantTR8S::SpectrumTap spectrumTap;
     bool syncingFromKit = false;
 
     juce::String popupTitle;

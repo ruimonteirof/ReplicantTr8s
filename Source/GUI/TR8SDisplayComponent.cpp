@@ -187,202 +187,6 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CatalogBrowser)
 };
 
-// ----------------------------------------------------------------------------
-// Biblioteca de amostras do utilizador: percorre uma pasta (e subpastas) em segundo plano,
-// filtra por texto e carrega a amostra escolhida no instrumento selecionado. Serve para
-// juntar bancos de sons proprios, por exemplo bateria de house em WAV.
-// ----------------------------------------------------------------------------
-class SampleLibraryBrowser : public juce::Component,
-                             private juce::ListBoxModel,
-                             private juce::TextEditor::Listener {
-public:
-    SampleLibraryBrowser(juce::File folderIn, juce::String targetName,
-                         std::function<void(const juce::File&)> pickCallback,
-                         std::function<void()> changeFolderCallback)
-        : folder(std::move(folderIn)),
-          target(std::move(targetName)),
-          onPick(std::move(pickCallback)),
-          onChangeFolder(std::move(changeFolderCallback))
-    {
-        searchBox.setTextToShowWhenEmpty(tr("Search: kick, clap, hat, 909...", "Pesquisar: kick, clap, hat, 909..."),
-                                         juce::Colour(0xff7b8a99));
-        searchBox.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0b1218));
-        searchBox.setColour(juce::TextEditor::textColourId, juce::Colour(0xffd0f4ff));
-        searchBox.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff24485c));
-        searchBox.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff38ff9c));
-        searchBox.setFont(juce::Font(juce::FontOptions(15.0f)));
-        searchBox.addListener(this);
-        addAndMakeVisible(searchBox);
-
-        changeBtn.setButtonText(tr("CHANGE FOLDER", "MUDAR PASTA"));
-        changeBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
-        changeBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
-        changeBtn.onClick = [this] { if (onChangeFolder) onChangeFolder(); };
-        addAndMakeVisible(changeBtn);
-
-        list.setModel(this);
-        list.setRowHeight(24);
-        list.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff0b1218));
-        list.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff24485c));
-        list.setOutlineThickness(1);
-        addAndMakeVisible(list);
-
-        setSize(480, 520);
-        startScan();
-    }
-
-    ~SampleLibraryBrowser() override {
-        if (cancelFlag != nullptr)
-            cancelFlag->store(true);
-    }
-
-    void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff101820));
-        auto b = getLocalBounds().reduced(10);
-        b.removeFromTop(30 + 6 + 28 + 6);
-        auto status = b.removeFromBottom(34);
-        g.setFont(juce::Font(juce::FontOptions(12.0f)));
-        g.setColour(juce::Colour(0xff9fb4c4));
-        g.drawFittedText((scanning ? tr("Scanning folder...", "A ler a pasta...")
-                                   : juce::String(visible.size()) + " / " + juce::String(allFiles.size())
-                                         + tr(" files", " ficheiros"))
-                             + "   |   " + tr("Selecting loads onto ", "Escolher carrega em ") + target
-                             + tr(". Up and down arrows browse.", ". As setas cima e baixo percorrem a lista."),
-                         status, juce::Justification::centredLeft, 2, 1.0f);
-    }
-
-    void resized() override {
-        auto b = getLocalBounds().reduced(10);
-        searchBox.setBounds(b.removeFromTop(30));
-        b.removeFromTop(6);
-        changeBtn.setBounds(b.removeFromTop(28));
-        b.removeFromTop(6);
-        b.removeFromBottom(34);
-        list.setBounds(b);
-    }
-
-    void parentHierarchyChanged() override {
-        juce::Component::SafePointer<juce::TextEditor> safe(&searchBox);
-        juce::MessageManager::callAsync([safe] {
-            if (safe != nullptr)
-                safe->grabKeyboardFocus();
-        });
-    }
-
-private:
-    void startScan() {
-        if (cancelFlag != nullptr)
-            cancelFlag->store(true);
-        cancelFlag = std::make_shared<std::atomic<bool>>(false);
-        scanning = true;
-        allFiles.clear();
-        names.clear();
-        applyFilter();
-
-        auto flag = cancelFlag;
-        const juce::File root = folder;
-        juce::Component::SafePointer<SampleLibraryBrowser> safe(this);
-        juce::Thread::launch([flag, root, safe] {
-            juce::Array<juce::File> found;
-            for (const auto& entry : juce::RangedDirectoryIterator(root, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg",
-                                                                   juce::File::findFiles)) {
-                if (flag->load())
-                    return;
-                found.add(entry.getFile());
-                if (found.size() >= 20000)
-                    break;
-            }
-            std::sort(found.begin(), found.end(), [](const juce::File& a, const juce::File& b) {
-                return a.getFullPathName().compareNatural(b.getFullPathName()) < 0;
-            });
-            juce::MessageManager::callAsync([safe, flag, found] {
-                if (safe != nullptr && !flag->load())
-                    safe->scanFinished(found);
-            });
-        });
-    }
-
-    void scanFinished(const juce::Array<juce::File>& found) {
-        allFiles = found;
-        names.clear();
-        for (const auto& f : allFiles) {
-            juce::String rel = f.getRelativePathFrom(folder).replaceCharacter('\\', '/');
-            names.add(rel.upToLastOccurrenceOf(".", false, false).replace("/", "  /  "));
-        }
-        scanning = false;
-        applyFilter();
-    }
-
-    // ListBoxModel
-    int getNumRows() override { return visible.size(); }
-
-    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override {
-        if (!juce::isPositiveAndBelow(row, visible.size()))
-            return;
-        if (selected)
-            g.fillAll(juce::Colour(0xff1f5a73));
-        else if (row % 2 == 1)
-            g.fillAll(juce::Colour(0x0cffffff));
-        g.setColour(selected ? juce::Colours::white : juce::Colour(0xffd0f4ff));
-        g.setFont(juce::Font(juce::FontOptions(13.5f)));
-        g.drawText(names[visible[row]], 10, 0, w - 14, h, juce::Justification::centredLeft, true);
-    }
-
-    void selectedRowsChanged(int lastRowSelected) override {
-        if (!juce::isPositiveAndBelow(lastRowSelected, visible.size()))
-            return;
-        if (onPick)
-            onPick(allFiles[visible[lastRowSelected]]);
-    }
-
-    void returnKeyPressed(int) override {
-        if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
-            box->dismiss();
-    }
-
-    // TextEditor::Listener
-    void textEditorTextChanged(juce::TextEditor&) override { applyFilter(); }
-
-    void textEditorReturnKeyPressed(juce::TextEditor&) override {
-        if (visible.size() > 0 && list.getSelectedRow() < 0)
-            list.selectRow(0);
-        list.grabKeyboardFocus();
-    }
-
-    void applyFilter() {
-        const auto tokens = juce::StringArray::fromTokens(searchBox.getText().trim(), " ", "");
-        visible.clear();
-        for (int i = 0; i < names.size(); ++i) {
-            bool ok = true;
-            for (const auto& t : tokens)
-                if (t.isNotEmpty() && !names[i].containsIgnoreCase(t)) { ok = false; break; }
-            if (ok)
-                visible.add(i);
-        }
-        list.deselectAllRows();
-        list.updateContent();
-        list.repaint();
-        repaint();
-    }
-
-    juce::File folder;
-    juce::String target;
-    std::function<void(const juce::File&)> onPick;
-    std::function<void()> onChangeFolder;
-
-    juce::Array<juce::File> allFiles;
-    juce::StringArray names;
-    juce::Array<int> visible;
-    bool scanning = false;
-    std::shared_ptr<std::atomic<bool>> cancelFlag;
-
-    juce::TextEditor searchBox;
-    juce::TextButton changeBtn;
-    juce::ListBox list { "samplelib", nullptr };
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleLibraryBrowser)
-};
-
 juce::String kitLabel(int i) {
     const auto& k = TR8SFirmware::FACTORY_KITS[i];
     return juce::String::formatted("KIT %03d: ", k.number) + juce::String(k.name);
@@ -436,8 +240,8 @@ TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
 
     // Navegacao: anterior, seguinte e pesquisa para kits e padroes
     for (auto* btn : { &prevKitBtn, &nextKitBtn, &findKitBtn, &prevPtnBtn, &nextPtnBtn, &findPtnBtn }) {
-        btn->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
-        btn->setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
+        btn->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff161e27));
+        btn->setColour(juce::TextButton::textColourOffId, juce::Colour(0xffb6e6f2));
         addAndMakeVisible(*btn);
     }
     prevKitBtn.onClick = [this]() { stepKit(-1); };
@@ -460,22 +264,22 @@ TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
             refreshSelectorsFromEngine();
             if (onStateChanged) onStateChanged();
         };
-        quickKitButtons[static_cast<size_t>(i)].button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
-        quickKitButtons[static_cast<size_t>(i)].button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
+        quickKitButtons[static_cast<size_t>(i)].button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff161e27));
+        quickKitButtons[static_cast<size_t>(i)].button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffd9e6f0));
         addAndMakeVisible(quickKitButtons[static_cast<size_t>(i)].button);
     }
 
     // Sample Loader Controls
-    loadSampleBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff123c4a));
-    loadSampleBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff42ffd4));
+    loadSampleBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff10343c));
+    loadSampleBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff4dffd8));
     loadSampleBtn.onClick = [this]() {
         openSampleFileChooserForChannel(processor.getEngine().getSelectedChannel());
     };
     addAndMakeVisible(loadSampleBtn);
 
-    libBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3a2a10));
+    libBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3d2d0f));
     libBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
-    libBtn.onClick = [this]() { openSampleLibrary(); };
+    libBtn.onClick = [this]() { if (onOpenLibrary) onOpenLibrary(); };
     addAndMakeVisible(libBtn);
 
     reverseSampleBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1a2634));
@@ -616,55 +420,6 @@ void TR8SDisplayComponent::openPatternBrowser() {
     juce::CallOutBox::launchAsynchronously(std::move(browser), findPtnBtn.getScreenBounds(), nullptr);
 }
 
-void TR8SDisplayComponent::openSampleLibrary() {
-    const juce::File dir(UiSettings::get("sampleLibDir", ""));
-    if (!dir.isDirectory()) {
-        chooseLibraryFolder();
-        return;
-    }
-
-    const int ch = processor.getEngine().getSelectedChannel();
-    auto content = std::make_unique<SampleLibraryBrowser>(
-        dir, juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + " - " + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[ch]),
-        [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)](const juce::File& f) {
-            if (safe != nullptr)
-                safe->loadLibrarySample(f);
-        },
-        [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)]() {
-            if (safe == nullptr)
-                return;
-            // Fecha a janela e abre o seletor de pasta fora dela
-            juce::MessageManager::callAsync([safe] {
-                if (safe != nullptr)
-                    safe->chooseLibraryFolder();
-            });
-        });
-
-    auto* raw = content.release();
-    juce::CallOutBox::launchAsynchronously(std::unique_ptr<juce::Component>(raw),
-                                           getScreenBounds().removeFromBottom(60), nullptr);
-}
-
-void TR8SDisplayComponent::chooseLibraryFolder() {
-    juce::File start(UiSettings::get("sampleLibDir", ""));
-    if (!start.isDirectory())
-        start = juce::File::getSpecialLocation(juce::File::userMusicDirectory);
-
-    folderChooser = std::make_unique<juce::FileChooser>(
-        tr("Choose the folder with your samples (subfolders are included)",
-           "Escolha a pasta com as suas amostras (as subpastas s\303\243o inclu\303\255das)"), start);
-    folderChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-                               [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)](const juce::FileChooser& fc) {
-        if (safe == nullptr)
-            return;
-        const auto result = fc.getResult();
-        if (result.isDirectory()) {
-            UiSettings::set("sampleLibDir", result.getFullPathName());
-            safe->openSampleLibrary();
-        }
-    });
-}
-
 void TR8SDisplayComponent::loadLibrarySample(const juce::File& file) {
     auto& eng = processor.getEngine();
     const int ch = eng.getSelectedChannel();
@@ -702,45 +457,44 @@ void TR8SDisplayComponent::openSampleFileChooserForChannel(int ch) {
 }
 
 namespace {
-constexpr int kScreenH = 214; // altura do ecra LCD; por baixo ficam os controlos de navegacao
+constexpr int kScreenH = 272; // altura do painel do visor; por baixo ficam os controlos de navegacao
 
-// Paleta do ecra: verde amarelado sobre fundo escuro, como num LCD de caixa de ritmos
-const juce::Colour kLcdBgTop(0xff161c07);
-const juce::Colour kLcdBgBot(0xff0c1004);
-const juce::Colour kLcdLine(0xff4c5a12);
-const juce::Colour kLcdText(0xffe6f23a);
-const juce::Colour kLcdTextDim(0xffb8c43a);
-const juce::Colour kLcdRibbon(0xff2a3309);
-const juce::Colour kLcdPane(0xff0e1305);
+// Paleta do visor: grafite azulado com acentos ciano e a cor do canal
+const juce::Colour kPanelTop(0xff141b23);
+const juce::Colour kPanelBot(0xff0b1015);
+const juce::Colour kPanelLine(0xff2a3745);
+const juce::Colour kTextMain(0xffeaf2f8);
+const juce::Colour kTextDim(0xff8696a6);
+const juce::Colour kAccent(0xff4dd8ff);
 } // namespace
 
 void TR8SDisplayComponent::resized() {
-    auto b = getLocalBounds().reduced(8, 6);
+    auto b = getLocalBounds();
     b.removeFromTop(kScreenH);
-    b.removeFromTop(8);
+    b.removeFromTop(10);
 
-    const int rowH = 26;
+    const int rowH = 28;
     const int gap = 5;
 
     // Linha 1: [<] KIT [>] [PESQ.]
     auto row = b.removeFromTop(rowH);
-    prevKitBtn.setBounds(row.removeFromLeft(26));
-    row.removeFromLeft(3);
-    findKitBtn.setBounds(row.removeFromRight(52));
-    row.removeFromRight(3);
-    nextKitBtn.setBounds(row.removeFromRight(26));
-    row.removeFromRight(3);
+    prevKitBtn.setBounds(row.removeFromLeft(28));
+    row.removeFromLeft(4);
+    findKitBtn.setBounds(row.removeFromRight(56));
+    row.removeFromRight(4);
+    nextKitBtn.setBounds(row.removeFromRight(28));
+    row.removeFromRight(4);
     kitCombo.setBounds(row);
 
     b.removeFromTop(gap);
     // Linha 2: [<] PADRAO [>] [PESQ.]
     row = b.removeFromTop(rowH);
-    prevPtnBtn.setBounds(row.removeFromLeft(26));
-    row.removeFromLeft(3);
-    findPtnBtn.setBounds(row.removeFromRight(52));
-    row.removeFromRight(3);
-    nextPtnBtn.setBounds(row.removeFromRight(26));
-    row.removeFromRight(3);
+    prevPtnBtn.setBounds(row.removeFromLeft(28));
+    row.removeFromLeft(4);
+    findPtnBtn.setBounds(row.removeFromRight(56));
+    row.removeFromRight(4);
+    nextPtnBtn.setBounds(row.removeFromRight(28));
+    row.removeFromRight(4);
     patternCombo.setBounds(row);
 
     b.removeFromTop(gap);
@@ -752,98 +506,129 @@ void TR8SDisplayComponent::resized() {
     row = b.removeFromTop(rowH);
     const int qBtnW = row.getWidth() / 7;
     for (int i = 0; i < 7; ++i)
-        quickKitButtons[static_cast<size_t>(i)].button.setBounds(row.removeFromLeft(qBtnW).reduced(1, 0));
+        quickKitButtons[static_cast<size_t>(i)].button.setBounds(row.removeFromLeft(qBtnW).reduced(2, 0));
 
     b.removeFromTop(gap);
     // Linha 5: amostra do utilizador
     row = b.removeFromTop(rowH);
     clearSampleBtn.setBounds(row.removeFromRight(46));
-    row.removeFromRight(3);
+    row.removeFromRight(4);
     reverseSampleBtn.setBounds(row.removeFromRight(46));
-    row.removeFromRight(3);
-    libBtn.setBounds(row.removeFromLeft(86));
-    row.removeFromLeft(3);
+    row.removeFromRight(4);
+    libBtn.setBounds(row.removeFromLeft(92));
+    row.removeFromLeft(4);
     loadSampleBtn.setBounds(row);
 }
 
 void TR8SDisplayComponent::paint(juce::Graphics& g) {
-    auto fullBounds = getLocalBounds().toFloat();
-
-    // 1. Moldura preta brilhante em redor do ecra
-    g.setColour(juce::Colour(0xff06090c));
-    g.fillRoundedRectangle(fullBounds, 6.0f);
-    g.setColour(juce::Colour(0xff2c3844));
-    g.drawRoundedRectangle(fullBounds.reduced(0.5f), 6.0f, 1.5f);
-
-    auto screenRect = fullBounds.reduced(8.0f, 6.0f).removeFromTop(static_cast<float>(kScreenH));
-
-    juce::ColourGradient lcdGrad(kLcdBgTop, screenRect.getX(), screenRect.getY(),
-                                 kLcdBgBot, screenRect.getX(), screenRect.getBottom(), false);
-    g.setGradientFill(lcdGrad);
-    g.fillRoundedRectangle(screenRect, 4.0f);
-
-    g.setColour(juce::Colour(0xff222a08).withAlpha(0.5f));
-    for (float sy = screenRect.getY() + 2.0f; sy < screenRect.getBottom(); sy += 3.0f)
-        g.drawHorizontalLine(static_cast<int>(sy), screenRect.getX() + 2.0f, screenRect.getRight() - 2.0f);
-
-    g.setColour(kLcdLine);
-    g.drawRoundedRectangle(screenRect, 4.0f, 1.2f);
-
     const auto& engine = processor.getEngine();
     const int selCh = engine.getSelectedChannel();
     const auto& voice = engine.getVoice(selCh);
     const auto& tone = TR8SFirmware::FACTORY_TONES[voice.getToneId()];
     const juce::Colour chCol = TR8SLookAndFeel::getChannelColour(selCh);
 
-    auto inner = screenRect.reduced(7.0f, 5.0f);
-
-    // 2. Linha de estado 1: padrao e posicao
-    auto line = inner.removeFromTop(17.0f);
-    g.setColour(kLcdRibbon);
-    g.fillRoundedRectangle(line, 2.5f);
-    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    g.setColour(kLcdText);
-    g.drawText("PTN " + engine.getCurrentPatternCode() + "  " + engine.getCurrentPatternName(),
-               line.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
-    g.setColour(juce::Colour(0xff9dff6a));
-    g.drawText(juce::String::formatted("VAR [%c]  %02d/16", 'A' + engine.getCurrentVariation(), engine.getCurrentStep() + 1),
-               line.reduced(6.0f, 0.0f), juce::Justification::centredRight, false);
-
-    inner.removeFromTop(3.0f);
-    // Linha de estado 2: kit
-    line = inner.removeFromTop(17.0f);
-    g.setColour(kLcdRibbon);
-    g.fillRoundedRectangle(line, 2.5f);
-    g.setColour(kLcdText);
-    g.drawText("KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1) + "  " + engine.getCurrentKitName(),
-               line.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
-
-    inner.removeFromTop(5.0f);
-
-    // 3. Canal selecionado e tone / amostra
-    g.setColour(chCol);
-    g.setFont(juce::Font(juce::FontOptions(14.5f, juce::Font::bold)));
-    g.drawText(juce::String::formatted("CH %02d [", selCh + 1)
-               + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + "] - "
-               + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]),
-               inner.removeFromTop(19.0f), juce::Justification::centredLeft, true);
-
-    juce::String srcBadge;
-    juce::String instName;
-    if (voice.hasCustomSample()) {
-        srcBadge = voice.isSampleReversed() ? tr("USER SMP [REV]", "AMOSTRA [REV]") : tr("USER SAMPLE", "AMOSTRA");
-        instName = voice.getCustomSampleName();
-    } else {
-        srcBadge = (tone.engineType == 1) ? "ACB CIRCUIT" : (tone.engineType == 3 ? "FM 2-OP" : "PCM SYNTH");
-        instName = juce::String::formatted("%03d: ", tone.id) + juce::String(tone.name);
+    // 1. Painel de vidro escuro com um leve brilho da cor do canal no topo
+    auto panel = getLocalBounds().toFloat().removeFromTop(static_cast<float>(kScreenH));
+    juce::ColourGradient bg(kPanelTop, panel.getX(), panel.getY(), kPanelBot, panel.getX(), panel.getBottom(), false);
+    g.setGradientFill(bg);
+    g.fillRoundedRectangle(panel, 16.0f);
+    {
+        juce::ColourGradient glow(chCol.withAlpha(0.16f), panel.getX() + 60.0f, panel.getY(),
+                                  chCol.withAlpha(0.0f), panel.getX() + 60.0f, panel.getY() + 120.0f, false);
+        g.setGradientFill(glow);
+        g.fillRoundedRectangle(panel, 16.0f);
     }
-    g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffb82b) : kLcdText);
-    g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
-    g.drawText(srcBadge + "  >>  " + instName, inner.removeFromTop(17.0f), juce::Justification::centredLeft, true);
+    g.setColour(kPanelLine);
+    g.drawRoundedRectangle(panel.reduced(0.5f), 16.0f, 1.2f);
 
-    inner.removeFromTop(3.0f);
+    auto inner = panel.reduced(16.0f, 13.0f);
 
-    // 4. Barras de parametros (TUNE, DECAY, REV, DLY, CTRL, LEVEL 0..150)
+    // 2. Cabecalho: padrao (esquerda) e variacao com posicao (direita)
+    auto head = inner.removeFromTop(24.0f);
+    {
+        const juce::String code = "PTN " + engine.getCurrentPatternCode();
+        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+        const float codeW = 58.0f;
+        auto pill = head.removeFromLeft(codeW);
+        g.setColour(kAccent.withAlpha(0.16f));
+        g.fillRoundedRectangle(pill, 12.0f);
+        g.setColour(kAccent);
+        g.drawText(code, pill, juce::Justification::centred, false);
+
+        auto right = head.removeFromRight(112.0f);
+        auto varPill = right.removeFromLeft(48.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.10f));
+        g.fillRoundedRectangle(varPill, 12.0f);
+        g.setColour(kTextMain);
+        g.drawText(juce::String("VAR ") + juce::String::charToString(static_cast<juce::juce_wchar>('A' + engine.getCurrentVariation())),
+                   varPill, juce::Justification::centred, false);
+        g.setColour(kTextDim);
+        g.drawText(juce::String::formatted("%02d / 16", engine.getCurrentStep() + 1), right, juce::Justification::centredRight, false);
+
+        head.removeFromLeft(8.0f);
+        g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::bold)));
+        g.setColour(kTextMain);
+        g.drawText(engine.getCurrentPatternName(), head, juce::Justification::centredLeft, true);
+    }
+
+    // 3. Kit
+    inner.removeFromTop(8.0f);
+    {
+        auto kitRow = inner.removeFromTop(18.0f);
+        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+        g.setColour(kTextDim);
+        const juce::String kitNo = "KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1);
+        g.drawText(kitNo, kitRow.removeFromLeft(62.0f), juce::Justification::centredLeft, false);
+        g.setFont(juce::Font(juce::FontOptions(13.0f)));
+        g.setColour(juce::Colour(0xffc7d3de));
+        g.drawText(engine.getCurrentKitName(), kitRow, juce::Justification::centredLeft, true);
+    }
+    inner.removeFromTop(8.0f);
+
+    // 4. Instrumento selecionado: pastilha com a sigla e nome, origem do som
+    {
+        auto blk = inner.removeFromTop(52.0f);
+        auto tile = blk.removeFromLeft(52.0f);
+        g.setColour(chCol.withAlpha(0.14f));
+        g.fillRoundedRectangle(tile.expanded(2.0f), 14.0f);
+        g.setColour(chCol.withAlpha(0.20f));
+        g.fillRoundedRectangle(tile, 12.0f);
+        g.setColour(chCol);
+        g.drawRoundedRectangle(tile, 12.0f, 1.5f);
+        g.setFont(juce::Font(juce::FontOptions(23.0f, juce::Font::bold)));
+        g.drawText(juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]), tile, juce::Justification::centred, false);
+
+        blk.removeFromLeft(12.0f);
+        auto top = blk.removeFromTop(26.0f);
+        g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
+        g.setColour(kTextMain);
+        g.drawText(juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]), top, juce::Justification::centredLeft, true);
+
+        juce::String srcBadge;
+        juce::String instName;
+        if (voice.hasCustomSample()) {
+            srcBadge = voice.isSampleReversed() ? tr("SAMPLE REV", "AMOSTRA REV") : tr("SAMPLE", "AMOSTRA");
+            instName = voice.getCustomSampleName();
+        } else {
+            srcBadge = (tone.engineType == 1) ? "ACB" : (tone.engineType == 3 ? "FM" : "PCM");
+            instName = juce::String::formatted("%03d  ", tone.id) + juce::String(tone.name);
+        }
+        const juce::Colour badgeCol = voice.hasCustomSample() ? juce::Colour(0xffffb82b) : kAccent;
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        const float bw = voice.hasCustomSample() ? 78.0f : 40.0f;
+        auto badge = blk.removeFromLeft(bw).withSizeKeepingCentre(bw, 18.0f);
+        g.setColour(badgeCol.withAlpha(0.16f));
+        g.fillRoundedRectangle(badge, 9.0f);
+        g.setColour(badgeCol);
+        g.drawText(srcBadge, badge, juce::Justification::centred, false);
+        blk.removeFromLeft(8.0f);
+        g.setFont(juce::Font(juce::FontOptions(13.0f)));
+        g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffd27a) : juce::Colour(0xffc7d3de));
+        g.drawText(instName, blk, juce::Justification::centredLeft, true);
+    }
+    inner.removeFromTop(8.0f);
+
+    // 5. Parametros: seis barras finas com valor
     struct ParamBar { const char* name; float val; juce::String text; };
     const float semi = (voice.getTune() - 0.5f) * 24.0f;
     const float revVal = engine.getChannelReverbSend(selCh);
@@ -860,99 +645,102 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
     }};
 
     auto barsArea = inner.removeFromTop(60.0f);
-    const float barW = barsArea.getWidth() / static_cast<float>(bars.size());
+    const float slotW = barsArea.getWidth() / static_cast<float>(bars.size());
     for (size_t i = 0; i < bars.size(); ++i) {
-        auto slot = barsArea.removeFromLeft(barW).reduced(2.0f, 0.0f);
-        g.setColour(kLcdTextDim);
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.drawText(bars[i].name, slot.removeFromTop(12.0f), juce::Justification::centred, false);
+        auto slot = barsArea.removeFromLeft(slotW);
+        g.setColour(kTextDim);
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        g.drawText(bars[i].name, slot.removeFromTop(13.0f), juce::Justification::centred, false);
 
-        auto valLabel = slot.removeFromBottom(12.0f);
-        g.setColour(juce::Colour(0xfff4ffb0));
-        g.drawText(bars[i].text, valLabel, juce::Justification::centred, false);
+        g.setColour(kTextMain);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.drawText(bars[i].text, slot.removeFromBottom(14.0f), juce::Justification::centred, false);
 
-        auto meterRect = slot.reduced(8.0f, 1.0f);
-        g.setColour(juce::Colour(0xff1c2208));
-        g.fillRoundedRectangle(meterRect, 2.0f);
-        const float fh = meterRect.getHeight() * juce::jlimit(0.0f, 1.0f, bars[i].val);
-        g.setColour(chCol.withAlpha(0.9f));
-        g.fillRoundedRectangle(meterRect.getX(), meterRect.getBottom() - fh, meterRect.getWidth(), fh, 2.0f);
+        auto track = slot.withSizeKeepingCentre(8.0f, slot.getHeight() - 4.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.09f));
+        g.fillRoundedRectangle(track, 4.0f);
+        const float fh = juce::jmax(8.0f, track.getHeight() * juce::jlimit(0.0f, 1.0f, bars[i].val));
+        juce::Rectangle<float> fill(track.getX(), track.getBottom() - fh, track.getWidth(), fh);
+        juce::ColourGradient fg(chCol, fill.getX(), fill.getY(), chCol.withAlpha(0.45f), fill.getX(), fill.getBottom(), false);
+        g.setGradientFill(fg);
+        g.fillRoundedRectangle(fill, 4.0f);
     }
+    inner.removeFromTop(8.0f);
 
-    inner.removeFromTop(4.0f);
-
-    // 5. Forma de onda do instrumento e osciloscopio da saida
+    // 6. Forma de onda do instrumento (preenchimento simetrico) e osciloscopio da saida
     auto wavePane = inner;
-    g.setColour(kLcdPane);
-    g.fillRoundedRectangle(wavePane, 3.0f);
-    g.setColour(kLcdLine);
-    g.drawRoundedRectangle(wavePane, 3.0f, 1.0f);
+    g.setColour(juce::Colour(0xff0a0f14));
+    g.fillRoundedRectangle(wavePane, 10.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.07f));
+    g.drawRoundedRectangle(wavePane, 10.0f, 1.0f);
 
     const float midY = wavePane.getCentreY();
-    g.setColour(juce::Colour(0xff343c0c));
-    g.drawHorizontalLine(static_cast<int>(midY), wavePane.getX() + 2.0f, wavePane.getRight() - 2.0f);
-
     const auto& wf = voice.getWaveformPreview();
     if (!wf.empty()) {
-        juce::Path wavePath;
-        const float w = wavePane.getWidth() - 8.0f;
-        const float h = wavePane.getHeight() * 0.42f;
-        const float startX = wavePane.getX() + 4.0f;
+        juce::Path top, bottom;
+        const float w = wavePane.getWidth() - 20.0f;
+        const float h = wavePane.getHeight() * 0.40f;
+        const float startX = wavePane.getX() + 10.0f;
+        top.startNewSubPath(startX, midY);
+        bottom.startNewSubPath(startX, midY);
         for (size_t i = 0; i < wf.size(); ++i) {
             const float px = startX + (static_cast<float>(i) / static_cast<float>(wf.size() - 1)) * w;
             const float envAtten = std::exp(-static_cast<float>(i) / (25.0f + voice.getDecay() * 110.0f));
-            const float py = midY - wf[i] * envAtten * h;
-            if (i == 0) wavePath.startNewSubPath(px, midY);
-            wavePath.lineTo(px, py);
+            const float amp = std::abs(wf[i]) * envAtten * h;
+            top.lineTo(px, midY - amp);
+            bottom.lineTo(px, midY + amp);
         }
-        wavePath.lineTo(startX + w, midY);
-        g.setColour(chCol.withAlpha(0.22f));
-        g.fillPath(wavePath);
-        g.setColour(chCol);
-        g.strokePath(wavePath, juce::PathStrokeType(1.4f));
+        top.lineTo(startX + w, midY);
+        bottom.lineTo(startX + w, midY);
+        g.setColour(chCol.withAlpha(0.28f));
+        g.fillPath(top);
+        g.fillPath(bottom);
+        g.setColour(chCol.withAlpha(0.95f));
+        g.strokePath(top, juce::PathStrokeType(1.3f));
+        g.strokePath(bottom, juce::PathStrokeType(1.3f));
     }
 
     std::array<float, 128> scope {};
     engine.getScopeSnapshot(scope);
     juce::Path scopePath;
-    const float sw = wavePane.getWidth() - 8.0f;
-    const float sh = wavePane.getHeight() * 0.35f;
-    const float sx0 = wavePane.getX() + 4.0f;
+    const float sw = wavePane.getWidth() - 20.0f;
+    const float sh = wavePane.getHeight() * 0.36f;
+    const float sx0 = wavePane.getX() + 10.0f;
     for (size_t i = 0; i < scope.size(); ++i) {
         const float px = sx0 + (static_cast<float>(i) / 127.0f) * sw;
         const float py = midY - juce::jlimit(-1.0f, 1.0f, scope[i]) * sh;
         if (i == 0) scopePath.startNewSubPath(px, py);
         else scopePath.lineTo(px, py);
     }
-    g.setColour(juce::Colour(0xffd4f06a).withAlpha(0.65f));
+    g.setColour(juce::Colours::white.withAlpha(0.55f));
     g.strokePath(scopePath, juce::PathStrokeType(1.1f));
 
-    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-    g.setColour(kLcdTextDim.withAlpha(0.9f));
-    g.drawText(tr("WAVEFORM / DROP A WAV HERE", "ONDA / ARRASTE UM WAV PARA AQUI"),
-               wavePane.reduced(5.0f, 2.0f), juce::Justification::topRight, true);
+    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+    g.setColour(kTextDim.withAlpha(0.9f));
+    g.drawText(tr("DROP A WAV HERE", "ARRASTE UM WAV PARA AQUI"),
+               wavePane.reduced(10.0f, 3.0f), juce::Justification::bottomRight, true);
 
-    // 6. Janela temporaria de edicao de parametros (1,8 s depois de mexer num potenciometro)
+    // 7. Aviso temporario ao mexer num parametro (1,8 s)
     const juce::uint32 nowMs = juce::Time::getMillisecondCounter();
     if (processor.getPopupTitle().isNotEmpty() && (nowMs - processor.getPopupTimestampMs()) < 1800u) {
-        auto popRect = screenRect.withSizeKeepingCentre(250.0f, 46.0f);
-        g.setColour(juce::Colour(0xf2101505));
-        g.fillRoundedRectangle(popRect, 4.0f);
-        g.setColour(juce::Colour(0xff9dff6a));
-        g.drawRoundedRectangle(popRect, 4.0f, 1.5f);
+        auto popRect = panel.withSizeKeepingCentre(260.0f, 50.0f);
+        g.setColour(juce::Colour(0xf2070b0f));
+        g.fillRoundedRectangle(popRect, 12.0f);
+        g.setColour(kAccent);
+        g.drawRoundedRectangle(popRect, 12.0f, 1.3f);
 
-        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
         g.setColour(juce::Colours::white);
         g.drawText(processor.getPopupTitle() + ": " + processor.getPopupValueText(),
-                   popRect.reduced(8.0f, 5.0f).removeFromTop(18.0f),
+                   popRect.reduced(10.0f, 6.0f).removeFromTop(20.0f),
                    juce::Justification::centred, true);
 
-        auto barArea = popRect.reduced(14.0f, 7.0f).removeFromBottom(10.0f);
-        g.setColour(kLcdRibbon);
-        g.fillRoundedRectangle(barArea, 3.0f);
-        g.setColour(juce::Colour(0xff9dff6a));
+        auto barArea = popRect.reduced(16.0f, 8.0f).removeFromBottom(8.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.12f));
+        g.fillRoundedRectangle(barArea, 4.0f);
+        g.setColour(kAccent);
         g.fillRoundedRectangle(barArea.getX(), barArea.getY(),
-                               barArea.getWidth() * processor.getPopupNormValue(), barArea.getHeight(), 3.0f);
+                               barArea.getWidth() * processor.getPopupNormValue(), barArea.getHeight(), 4.0f);
     }
 }
 
