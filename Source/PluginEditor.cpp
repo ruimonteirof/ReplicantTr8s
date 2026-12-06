@@ -1,11 +1,28 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+using ReplicantTR8S::UiSettings::tr;
+
 namespace {
 void configureRotaryKnob(juce::Slider& s, juce::Colour accentCol) {
     s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     s.setColour(juce::Slider::rotarySliderFillColourId, accentCol);
+}
+
+// Medidor de nivel segmentado (verde, ambar, vermelho) desenhado junto a cada fader.
+void drawLevelMeter(juce::Graphics& g, juce::Rectangle<float> r, float level) {
+    constexpr int kSegments = 14;
+    const float segH = (r.getHeight() - static_cast<float>(kSegments - 1)) / static_cast<float>(kSegments);
+    const int lit = static_cast<int>(std::ceil(juce::jlimit(0.0f, 1.0f, level) * static_cast<float>(kSegments)));
+    for (int i = 0; i < kSegments; ++i) {
+        const float y = r.getBottom() - static_cast<float>(i + 1) * segH - static_cast<float>(i);
+        juce::Colour on = (i >= kSegments - 2) ? juce::Colour(0xffff3b3b)
+                        : (i >= kSegments - 5) ? juce::Colour(0xffffc21a)
+                                               : juce::Colour(0xff38ff9c);
+        g.setColour(i < lit ? on : juce::Colour(0xff1b222a));
+        g.fillRoundedRectangle(r.getX(), y, r.getWidth(), segH, 1.0f);
+    }
 }
 } // namespace
 
@@ -15,11 +32,13 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
       lcdDisplay(p)
 {
     setLookAndFeel(&lookAndFeel);
+    addAndMakeVisible(content);
+    setWantsKeyboardFocus(true);
 
     lcdDisplay.onStateChanged = [this]() {
         repaint();
     };
-    addAndMakeVisible(lcdDisplay);
+    content.addAndMakeVisible(lcdDisplay);
 
     auto& apvts = audioProcessor.getAPVTS();
     auto& engine = audioProcessor.getEngine();
@@ -40,12 +59,12 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         strip.levelFader.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         strip.levelFader.setColour(juce::Slider::trackColourId, chCol);
 
-        addAndMakeVisible(strip.tuneKnob);
-        addAndMakeVisible(strip.decayKnob);
-        addAndMakeVisible(strip.reverbKnob);
-        addAndMakeVisible(strip.delayKnob);
-        addAndMakeVisible(strip.ctrlKnob);
-        addAndMakeVisible(strip.levelFader);
+        content.addAndMakeVisible(strip.tuneKnob);
+        content.addAndMakeVisible(strip.decayKnob);
+        content.addAndMakeVisible(strip.reverbKnob);
+        content.addAndMakeVisible(strip.delayKnob);
+        content.addAndMakeVisible(strip.ctrlKnob);
+        content.addAndMakeVisible(strip.levelFader);
 
         strip.tuneAtt = std::make_unique<SliderAttachment>(apvts, ReplicantTR8SAudioProcessor::getChannelParamId(ch, "TUNE"), strip.tuneKnob);
         strip.decayAtt = std::make_unique<SliderAttachment>(apvts, ReplicantTR8SAudioProcessor::getChannelParamId(ch, "DECAY"), strip.decayKnob);
@@ -92,7 +111,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             eng.setChannelMute(ch, !eng.isChannelMuted(ch));
             repaint();
         };
-        addAndMakeVisible(strip.muteBtn);
+        content.addAndMakeVisible(strip.muteBtn);
 
         // Solo Button
         strip.soloBtn.onClick = [this, ch]() {
@@ -100,7 +119,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             eng.setChannelSolo(ch, !eng.isChannelSoloed(ch));
             repaint();
         };
-        addAndMakeVisible(strip.soloBtn);
+        content.addAndMakeVisible(strip.soloBtn);
 
         // Sample Load Button per channel
         strip.sampleBtn.onClick = [this, ch]() {
@@ -108,7 +127,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             lcdDisplay.refreshSelectorsFromEngine();
             lcdDisplay.openSampleFileChooserForChannel(ch);
         };
-        addAndMakeVisible(strip.sampleBtn);
+        content.addAndMakeVisible(strip.sampleBtn);
 
         // Instrument Select + Audition Pad Button
         strip.instPadBtn.setButtonText(chName);
@@ -119,7 +138,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             lcdDisplay.refreshSelectorsFromEngine();
             repaint();
         };
-        addAndMakeVisible(strip.instPadBtn);
+        content.addAndMakeVisible(strip.instPadBtn);
     }
 
     // 2. Setup Master & Performance Knobs
@@ -133,15 +152,15 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
     configureRotaryKnob(masterDriveKnob, juce::Colour(0xffff3ba8));
     configureRotaryKnob(masterVolKnob, juce::Colour(0xffffffff));
 
-    addAndMakeVisible(tempoKnob);
-    addAndMakeVisible(shuffleKnob);
-    addAndMakeVisible(accentKnob);
-    addAndMakeVisible(scatterDepthKnob);
-    addAndMakeVisible(reverbKnob);
-    addAndMakeVisible(delayKnob);
-    addAndMakeVisible(masterFilterKnob);
-    addAndMakeVisible(masterDriveKnob);
-    addAndMakeVisible(masterVolKnob);
+    content.addAndMakeVisible(tempoKnob);
+    content.addAndMakeVisible(shuffleKnob);
+    content.addAndMakeVisible(accentKnob);
+    content.addAndMakeVisible(scatterDepthKnob);
+    content.addAndMakeVisible(reverbKnob);
+    content.addAndMakeVisible(delayKnob);
+    content.addAndMakeVisible(masterFilterKnob);
+    content.addAndMakeVisible(masterDriveKnob);
+    content.addAndMakeVisible(masterVolKnob);
 
     tempoAtt = std::make_unique<SliderAttachment>(apvts, "TEMPO_BPM", tempoKnob);
     shuffleAtt = std::make_unique<SliderAttachment>(apvts, "SHUFFLE", shuffleKnob);
@@ -177,7 +196,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         mb.setScatterActive(!mb.isScatterActive());
         repaint();
     };
-    addAndMakeVisible(scatterOnBtn);
+    content.addAndMakeVisible(scatterOnBtn);
 
     static const char* kScatterNames[8] = { "REV", "GAT", "RP1", "RP2", "HLF", "CHP", "BIT", "PAN" };
     for (int i = 0; i < 8; ++i) {
@@ -188,7 +207,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             audioProcessor.notifyParameterPopup("SCATTER TYPE", juce::String(stype) + ": " + kScatterNames[stype - 1], stype / 8.0f);
             repaint();
         };
-        addAndMakeVisible(scatterTypeBtns[static_cast<size_t>(i)]);
+        content.addAndMakeVisible(scatterTypeBtns[static_cast<size_t>(i)]);
     }
 
     // 4. Transport & Variation A..H Controls
@@ -197,7 +216,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         eng.setPlaying(!eng.isPlaying());
         repaint();
     };
-    addAndMakeVisible(startStopBtn);
+    content.addAndMakeVisible(startStopBtn);
 
     for (int v = 0; v < 8; ++v) {
         variationBtns[static_cast<size_t>(v)].setButtonText(juce::String::charToString('A' + v));
@@ -205,52 +224,124 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
             audioProcessor.getEngine().setCurrentVariation(v);
             repaint();
         };
-        addAndMakeVisible(variationBtns[static_cast<size_t>(v)]);
+        content.addAndMakeVisible(variationBtns[static_cast<size_t>(v)]);
     }
 
     fillInBtn.onClick = [this]() {
         audioProcessor.getEngine().triggerFillIn();
         repaint();
     };
-    addAndMakeVisible(fillInBtn);
+    content.addAndMakeVisible(fillInBtn);
 
     editAccentBtn.onClick = [this]() {
         editingAccentTrack = !editingAccentTrack;
         repaint();
     };
-    addAndMakeVisible(editAccentBtn);
+    content.addAndMakeVisible(editAccentBtn);
 
     clearVarBtn.onClick = [this]() {
         auto& eng = audioProcessor.getEngine();
         eng.clearVariation(eng.getCurrentVariation());
         repaint();
     };
-    addAndMakeVisible(clearVarBtn);
+    content.addAndMakeVisible(clearVarBtn);
 
     headerFirmwareBtn.onClick = [this]() {
         openFirmwareFileChooser();
     };
-    addAndMakeVisible(headerFirmwareBtn);
+    content.addAndMakeVisible(headerFirmwareBtn);
 
     donateCoffeeBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2c2010));
     donateCoffeeBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
     donateCoffeeBtn.onClick = []() {
         juce::URL("https://paypal.me/DanimanX?locale.x=en_US&country.x=CL").launchInDefaultBrowser();
     };
-    addAndMakeVisible(donateCoffeeBtn);
+    content.addAndMakeVisible(donateCoffeeBtn);
+
+    langBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
+    langBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
+    langBtn.onClick = [this]() {
+        ReplicantTR8S::UiSettings::setPortuguese(!ReplicantTR8S::UiSettings::isPortuguese());
+        applyLanguage();
+    };
+    content.addAndMakeVisible(langBtn);
 
     // Add Startup Firmware Modal Overlay on top of all controls when firmware is not yet loaded
-    addChildComponent(firmwareOverlay);
+    content.addChildComponent(firmwareOverlay);
     firmwareOverlay.setVisible(!engine.isFirmwareLoaded());
 
-    setSize(1280, 760);
+    applyLanguage();
+
+    // Janela redimensionavel com proporcao fixa; o tamanho e memorizado entre sessoes.
+    constrainer.setFixedAspectRatio(static_cast<double>(kBaseW) / static_cast<double>(kBaseH));
+    constrainer.setSizeLimits(kMinW, juce::roundToInt(kMinW * kBaseH / static_cast<double>(kBaseW)),
+                              kMaxW, juce::roundToInt(kMaxW * kBaseH / static_cast<double>(kBaseW)));
+    setConstrainer(&constrainer);
+    setResizable(true, true);
+
+    const int savedW = juce::jlimit(kMinW, kMaxW, ReplicantTR8S::UiSettings::get("uiWidth", juce::String(kBaseW)).getIntValue());
+    setSize(savedW, juce::roundToInt(savedW * kBaseH / static_cast<double>(kBaseW)));
+
     timerCallback();
     startTimerHz(30);
 }
 
 ReplicantTR8SAudioProcessorEditor::~ReplicantTR8SAudioProcessorEditor() {
     stopTimer();
+    if (sizeDirty)
+        ReplicantTR8S::UiSettings::set("uiWidth", juce::String(getWidth()));
     setLookAndFeel(nullptr);
+}
+
+void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
+    langBtn.setButtonText(ReplicantTR8S::UiSettings::isPortuguese() ? "IDIOMA: PT" : "LANG: EN");
+    langBtn.setTooltip(tr("Switch interface language (PT / EN)", "Alternar o idioma da interface (PT / EN)"));
+    headerFirmwareBtn.setTooltip(tr("Choose a different firmware file", "Escolher outro ficheiro de firmware"));
+    donateCoffeeBtn.setTooltip(tr("Opens the original author's donation page", "Abre a p\303\241gina de donativos do autor original"));
+
+    for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
+        auto& s = channelStrips[static_cast<size_t>(ch)];
+        s.tuneKnob.setTooltip(tr("Tune: pitch of the instrument", "Afina\303\247\303\243o (TUNE) do instrumento"));
+        s.decayKnob.setTooltip(tr("Decay: length of the sound", "Dura\303\247\303\243o (DECAY) do som"));
+        s.reverbKnob.setTooltip(tr("Reverb send of this instrument", "Envio de reverb deste instrumento"));
+        s.delayKnob.setTooltip(tr("Delay send of this instrument", "Envio de delay deste instrumento"));
+        s.ctrlKnob.setTooltip(tr("Control: tone parameter of the instrument", "Controlo (CTRL): par\303\242metro de timbre do instrumento"));
+        s.levelFader.setTooltip(tr("Level of this instrument (0 to 150)", "N\303\255vel deste instrumento (0 a 150)"));
+        s.muteBtn.setTooltip(tr("Mute this instrument", "Silenciar este instrumento (mute)"));
+        s.soloBtn.setTooltip(tr("Solo this instrument", "Isolar este instrumento (solo)"));
+        s.sampleBtn.setTooltip(tr("Load a sample on this instrument (or drag a file onto the strip)",
+                                  "Carregar uma amostra neste instrumento (ou arraste um ficheiro para a coluna)"));
+        s.instPadBtn.setTooltip(tr("Select the instrument and play it; the step pads then edit it",
+                                   "Selecionar e tocar o instrumento; os passos passam a edit\303\241-lo"));
+    }
+
+    tempoKnob.setTooltip(tr("Tempo (BPM)", "Andamento (BPM)"));
+    shuffleKnob.setTooltip(tr("Shuffle: swing amount", "Shuffle: quantidade de swing"));
+    accentKnob.setTooltip(tr("Accent: strength of accented steps", "Acento: intensidade dos passos acentuados"));
+    scatterDepthKnob.setTooltip(tr("Scatter depth", "Profundidade do Scatter"));
+    masterFilterKnob.setTooltip(tr("Master filter: left low-pass, centre off, right high-pass",
+                                   "Filtro geral: esquerda passa-baixo, centro desligado, direita passa-alto"));
+    masterDriveKnob.setTooltip(tr("Master drive (saturation)", "Satura\303\247\303\243o geral (drive)"));
+    reverbKnob.setTooltip(tr("Master reverb level", "N\303\255vel geral de reverb"));
+    delayKnob.setTooltip(tr("Master delay level", "N\303\255vel geral de delay"));
+    masterVolKnob.setTooltip(tr("Master volume", "Volume geral"));
+
+    scatterOnBtn.setTooltip(tr("Turn Scatter on or off (automatic bar chopping effect)",
+                               "Ligar ou desligar o Scatter (efeito autom\303\241tico de corte do compasso)"));
+    for (auto& b : scatterTypeBtns)
+        b.setTooltip(tr("Scatter type", "Tipo de Scatter"));
+
+    startStopBtn.setTooltip(tr("Start or stop the sequencer (Space bar)", "Iniciar ou parar o sequenciador (barra de espa\303\247o)"));
+    for (auto& b : variationBtns)
+        b.setTooltip(tr("Pattern variation A to H", "Varia\303\247\303\243o A a H do padr\303\243o"));
+    fillInBtn.setTooltip(tr("Play the fill-in pattern", "Tocar o fill-in"));
+    editAccentBtn.setTooltip(tr("Edit the accent track instead of the selected instrument",
+                                "Editar a pista de acentos em vez do instrumento selecionado"));
+    clearVarBtn.setTooltip(tr("Clear the current variation", "Limpar a varia\303\247\303\243o atual"));
+
+    lcdDisplay.applyLanguage();
+    firmwareOverlay.applyLanguage();
+    repaint();
 }
 
 ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::FirmwareStartupOverlay(ReplicantTR8SAudioProcessorEditor& ownerEditor)
@@ -264,15 +355,21 @@ ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::FirmwareStartupOverla
     addAndMakeVisible(selectFirmwareBtn);
 }
 
+void ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::applyLanguage() {
+    selectFirmwareBtn.setButtonText(tr("SELECT FIRMWARE FILE (tr8s_sys_v300.zip / TR8S_UP.bin)",
+                                       "ESCOLHER O FICHEIRO DE FIRMWARE (tr8s_sys_v300.zip / TR8S_UP.bin)"));
+    repaint();
+}
+
 void ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::resized() {
     auto b = getLocalBounds();
-    selectFirmwareBtn.setBounds(b.getCentreX() - 240, b.getCentreY() + 72, 480, 46);
+    selectFirmwareBtn.setBounds(b.getCentreX() - 260, b.getCentreY() + 72, 520, 46);
 }
 
 void ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::paint(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xe8080b0f));
 
-    auto box = getLocalBounds().withSizeKeepingCentre(740, 360).toFloat();
+    auto box = getLocalBounds().withSizeKeepingCentre(760, 360).toFloat();
     juce::ColourGradient boxGrad(juce::Colour(0xff161d26), box.getX(), box.getY(),
                                  juce::Colour(0xff0e1319), box.getX(), box.getBottom(), false);
     g.setGradientFill(boxGrad);
@@ -287,30 +384,36 @@ void ReplicantTR8SAudioProcessorEditor::FirmwareStartupOverlay::paint(juce::Grap
 
     g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
     g.setColour(juce::Colour(0xff00e65b));
-    g.drawText("FIRMWARE FILE REQUIRED BEFORE STARTING", cx, cy, cw, 28, juce::Justification::centred, false);
+    g.drawText(tr("FIRMWARE FILE REQUIRED BEFORE STARTING", "\303\211 NECESS\303\201RIO UM FICHEIRO DE FIRMWARE PARA COME\303\207AR"),
+               cx, cy, cw, 28, juce::Justification::centred, false);
 
-    g.setFont(juce::Font(juce::FontOptions(13.5f, juce::Font::plain)));
+    g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::plain)));
     g.setColour(juce::Colour(0xffd0dce8));
-    g.drawText("For copyright compliance, Replicant TR-8S does not bundle proprietary firmware ROM data.",
+    g.drawText(tr("For copyright compliance, Replicant TR-8S does not bundle proprietary firmware ROM data.",
+                  "Por respeito pelos direitos de autor, este plugin n\303\243o inclui dados propriet\303\241rios do firmware."),
                cx, cy + 38, cw, 22, juce::Justification::centred, false);
 
     g.setColour(juce::Colour(0xff84f5ff));
-    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-    g.drawText("1. Obtain the official TR-8S System Program v3.00 archive (tr8s_sys_v300.zip or TR8S_UP.bin).",
+    g.setFont(juce::Font(juce::FontOptions(13.5f, juce::Font::bold)));
+    g.drawText(tr("1. Obtain the official TR-8S System Program v3.00 archive (tr8s_sys_v300.zip or TR8S_UP.bin).",
+                  "1. Obtenha o arquivo oficial do System Program v3.00 (tr8s_sys_v300.zip ou TR8S_UP.bin)."),
                cx, cy + 78, cw, 22, juce::Justification::centred, false);
-    g.drawText("2. Click the button below or Drag & Drop the file anywhere onto this window.",
+    g.drawText(tr("2. Click the button below or Drag & Drop the file anywhere onto this window.",
+                  "2. Clique no bot\303\243o abaixo ou arraste o ficheiro para qualquer ponto desta janela."),
                cx, cy + 104, cw, 22, juce::Justification::centred, false);
-    g.drawText("3. All 128 Factory Kits, 128 Patterns, and 522 Tones will be extracted in memory.",
+    g.drawText(tr("3. All 128 Factory Kits, 128 Patterns, and 522 Tones will be extracted in memory.",
+                  "3. Os 128 kits, 128 padr\303\265es e 522 sons de f\303\241brica s\303\243o lidos para a mem\303\263ria."),
                cx, cy + 130, cw, 22, juce::Justification::centred, false);
 
     if (editor.firmwareErrorMsg.isNotEmpty()) {
         g.setColour(juce::Colour(0xffff425b));
-        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-        g.drawText("ERROR: " + editor.firmwareErrorMsg, cx, cy + 166, cw, 22, juce::Justification::centred, false);
+        g.setFont(juce::Font(juce::FontOptions(13.5f, juce::Font::bold)));
+        g.drawText(tr("ERROR: ", "ERRO: ") + editor.firmwareErrorMsg, cx, cy + 166, cw, 22, juce::Justification::centred, false);
     } else {
-        g.setColour(juce::Colour(0xff8898a8));
-        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::plain)));
-        g.drawText("Your firmware path will be remembered automatically for future sessions.",
+        g.setColour(juce::Colour(0xff9aaabb));
+        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::plain)));
+        g.drawText(tr("Your firmware path will be remembered automatically for future sessions.",
+                      "A localiza\303\247\303\243o do firmware fica memorizada para as sess\303\265es seguintes."),
                    cx, cy + 166, cw, 22, juce::Justification::centred, false);
     }
 }
@@ -333,7 +436,8 @@ bool ReplicantTR8SAudioProcessorEditor::tryLoadFirmwareFromFile(const juce::File
 
 void ReplicantTR8SAudioProcessorEditor::openFirmwareFileChooser() {
     firmwareChooser = std::make_unique<juce::FileChooser>(
-        "Select TR-8S Firmware v3.00 (tr8s_sys_v300.zip or TR8S_UP.bin)",
+        tr("Select TR-8S Firmware v3.00 (tr8s_sys_v300.zip or TR8S_UP.bin)",
+           "Escolher o firmware v3.00 (tr8s_sys_v300.zip ou TR8S_UP.bin)"),
         juce::File::getSpecialLocation(juce::File::userHomeDirectory),
         "*.zip;*.bin");
 
@@ -367,15 +471,19 @@ void ReplicantTR8SAudioProcessorEditor::filesDropped(const juce::StringArray& fi
             return;
         }
         if (!audioProcessor.getEngine().isFirmwareLoaded()) {
-            firmwareErrorMsg = "Please drop tr8s_sys_v300.zip or TR8S_UP.bin first.";
+            firmwareErrorMsg = tr("Please drop tr8s_sys_v300.zip or TR8S_UP.bin first.",
+                                  "Arraste primeiro o tr8s_sys_v300.zip ou o TR8S_UP.bin.");
             firmwareOverlay.repaint();
             return;
         }
     }
 
+    // As coordenadas recebidas pertencem ao editor; convertem-se para o espaco (escalado) do desenho.
+    const auto p = content.getLocalPoint(this, juce::Point<int>(x, y));
+
     int targetChannel = audioProcessor.getEngine().getSelectedChannel();
     for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
-        if (channelStrips[static_cast<size_t>(ch)].stripBounds.contains(x, y)) {
+        if (channelStrips[static_cast<size_t>(ch)].stripBounds.contains(p.x, p.y)) {
             targetChannel = ch;
             break;
         }
@@ -385,11 +493,26 @@ void ReplicantTR8SAudioProcessorEditor::filesDropped(const juce::StringArray& fi
         audioProcessor.getEngine().setSelectedChannel(targetChannel);
         audioProcessor.getEngine().triggerChannel(targetChannel, 0.95f, false);
         audioProcessor.notifyParameterPopup(
-            juce::String(TR8SFirmware::CHANNEL_NAMES[targetChannel]) + " SAMPLE DROPPED",
+            juce::String(TR8SFirmware::CHANNEL_NAMES[targetChannel]) + tr(" SAMPLE DROPPED", " AMOSTRA CARREGADA"),
             f.getFileName(), 1.0f);
         lcdDisplay.refreshSelectorsFromEngine();
         repaint();
     }
+}
+
+bool ReplicantTR8SAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
+    // Atalhos: espaco = iniciar/parar; setas esquerda/direita = padrao; cima/baixo = kit
+    if (key == juce::KeyPress::spaceKey) {
+        auto& eng = audioProcessor.getEngine();
+        eng.setPlaying(!eng.isPlaying());
+        repaint();
+        return true;
+    }
+    if (key == juce::KeyPress::leftKey)  { lcdDisplay.stepPattern(-1); return true; }
+    if (key == juce::KeyPress::rightKey) { lcdDisplay.stepPattern(+1); return true; }
+    if (key == juce::KeyPress::upKey)    { lcdDisplay.stepKit(-1); return true; }
+    if (key == juce::KeyPress::downKey)  { lcdDisplay.stepKit(+1); return true; }
+    return false;
 }
 
 void ReplicantTR8SAudioProcessorEditor::timerCallback() {
@@ -416,14 +539,15 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
         bool selected = (eng.getSelectedChannel() == ch);
         juce::Colour chCol = ReplicantTR8S::TR8SLookAndFeel::getChannelColour(ch);
 
-        strip.muteBtn.setColour(juce::TextButton::buttonColourId, muted ? juce::Colour(0xff00e65b) : juce::Colour(0xff18221d));
-        strip.muteBtn.setColour(juce::TextButton::textColourOffId, muted ? juce::Colours::black : juce::Colour(0xff68a880));
+        // Mute ativo a ambar (estado de aviso), solo ativo a ciano
+        strip.muteBtn.setColour(juce::TextButton::buttonColourId, muted ? juce::Colour(0xffffa11a) : juce::Colour(0xff18221d));
+        strip.muteBtn.setColour(juce::TextButton::textColourOffId, muted ? juce::Colours::black : juce::Colour(0xff8cc4a0));
 
         strip.soloBtn.setColour(juce::TextButton::buttonColourId, soloed ? juce::Colour(0xff00d4ff) : juce::Colour(0xff162029));
-        strip.soloBtn.setColour(juce::TextButton::textColourOffId, soloed ? juce::Colours::black : juce::Colour(0xff6aa8c4));
+        strip.soloBtn.setColour(juce::TextButton::textColourOffId, soloed ? juce::Colours::black : juce::Colour(0xff8cc0d8));
 
         strip.sampleBtn.setColour(juce::TextButton::buttonColourId, hasSmp ? juce::Colour(0xffffaa1a) : juce::Colour(0xff1c2128));
-        strip.sampleBtn.setColour(juce::TextButton::textColourOffId, hasSmp ? juce::Colours::black : juce::Colour(0xff9aa4b0));
+        strip.sampleBtn.setColour(juce::TextButton::textColourOffId, hasSmp ? juce::Colours::black : juce::Colour(0xffb4bec9));
 
         strip.instPadBtn.setColour(juce::TextButton::buttonColourId, selected ? chCol : chCol.withAlpha(0.24f));
         strip.instPadBtn.setColour(juce::TextButton::textColourOffId, selected ? juce::Colours::black : juce::Colours::white);
@@ -436,12 +560,12 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
             activeVar ? juce::Colour(0xff00e5ff) : juce::Colour(0xff1b222a));
         variationBtns[static_cast<size_t>(v)].setColour(
             juce::TextButton::textColourOffId,
-            activeVar ? juce::Colours::black : juce::Colour(0xffb8c8d8));
+            activeVar ? juce::Colours::black : juce::Colour(0xffc8d6e4));
     }
 
     bool scOn = eng.getMasterBus().isScatterActive();
     scatterOnBtn.setColour(juce::TextButton::buttonColourId, scOn ? juce::Colour(0xffff2b55) : juce::Colour(0xff241820));
-    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colours::white : juce::Colour(0xffff8aa0));
+    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colours::white : juce::Colour(0xffff9ab0));
 
     for (int i = 0; i < 8; ++i) {
         bool selType = (eng.getMasterBus().getScatterType() == (i + 1));
@@ -450,7 +574,7 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
             selType ? juce::Colour(0xff38ff9c) : juce::Colour(0xff182228));
         scatterTypeBtns[static_cast<size_t>(i)].setColour(
             juce::TextButton::textColourOffId,
-            selType ? juce::Colours::black : juce::Colour(0xff8ad8b8));
+            selType ? juce::Colours::black : juce::Colour(0xff9ae4c4));
     }
 
     bool playing = eng.isPlaying();
@@ -458,13 +582,19 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
     startStopBtn.setColour(juce::TextButton::textColourOffId, playing ? juce::Colours::black : juce::Colours::white);
 
     fillInBtn.setColour(juce::TextButton::buttonColourId, eng.isFillInActive() ? juce::Colour(0xffffbe1a) : juce::Colour(0xff282218));
-    fillInBtn.setColour(juce::TextButton::textColourOffId, eng.isFillInActive() ? juce::Colours::black : juce::Colour(0xffffd478));
+    fillInBtn.setColour(juce::TextButton::textColourOffId, eng.isFillInActive() ? juce::Colours::black : juce::Colour(0xffffdc8c));
 
     editAccentBtn.setColour(juce::TextButton::buttonColourId, editingAccentTrack ? juce::Colour(0xffff3b5c) : juce::Colour(0xff261b20));
-    editAccentBtn.setColour(juce::TextButton::textColourOffId, editingAccentTrack ? juce::Colours::white : juce::Colour(0xffff90a4));
+    editAccentBtn.setColour(juce::TextButton::textColourOffId, editingAccentTrack ? juce::Colours::white : juce::Colour(0xffff9cae));
 
     clearVarBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff241c1c));
-    clearVarBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffff8a8a));
+    clearVarBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffff9a9a));
+
+    // Memoriza o tamanho da janela depois de o utilizador parar de a redimensionar
+    if (sizeDirty && (juce::Time::getMillisecondCounter() - lastResizeMs) > 800u) {
+        ReplicantTR8S::UiSettings::set("uiWidth", juce::String(getWidth()));
+        sizeDirty = false;
+    }
 
     lcdDisplay.repaint();
     repaint();
@@ -479,7 +609,8 @@ void ReplicantTR8SAudioProcessorEditor::handleStepPadClick(int stepIdx, const ju
     repaint();
 }
 
-void ReplicantTR8SAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
+void ReplicantTR8SAudioProcessorEditor::contentMouseDown(const juce::MouseEvent& e) {
+    grabKeyboardFocus();
     for (int s = 0; s < 16; ++s) {
         if (stepPadRects[static_cast<size_t>(s)].contains(e.getPosition())) {
             handleStepPadClick(s, e.mods);
@@ -489,6 +620,16 @@ void ReplicantTR8SAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
 }
 
 void ReplicantTR8SAudioProcessorEditor::resized() {
+    const float scale = static_cast<float>(getWidth()) / static_cast<float>(kBaseW);
+    content.setTransform(juce::AffineTransform::scale(scale));
+    content.setBounds(0, 0, kBaseW, kBaseH);
+    layoutContent();
+
+    sizeDirty = true;
+    lastResizeMs = juce::Time::getMillisecondCounter();
+}
+
+void ReplicantTR8SAudioProcessorEditor::layoutContent() {
     // 1. Top-Left LCD Display Module
     lcdDisplay.setBounds(18, 34, 560, 168);
 
@@ -541,8 +682,8 @@ void ReplicantTR8SAudioProcessorEditor::resized() {
         strip.soloBtn.setBounds(btnX, 472, 36, 23);
         strip.sampleBtn.setBounds(btnX, 499, 36, 23);
 
-        // Right column inside strip: Illuminated Vertical Level Fader (max 150)
-        strip.levelFader.setBounds(sx + 48, 442, 54, 84);
+        // Fader (max 150); o medidor de nivel e desenhado a direita (x = sx + 94)
+        strip.levelFader.setBounds(sx + 50, 442, 44, 84);
 
         // Bottom of strip: Instrument Select & Trigger Pad
         strip.instPadBtn.setBounds(sx + 8, 540, stripW - 20, 38);
@@ -569,34 +710,40 @@ void ReplicantTR8SAudioProcessorEditor::resized() {
 
     headerFirmwareBtn.setBounds(594, 12, 166, 19);
     donateCoffeeBtn.setBounds(766, 12, 130, 19);
-    firmwareOverlay.setBounds(getLocalBounds());
+    langBtn.setBounds(1172, 10, 90, 22);
+    firmwareOverlay.setBounds(content.getLocalBounds());
 }
 
 void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
+    // Fundo visivel apenas se a janela for temporariamente diferente da proporcao do desenho
+    g.fillAll(juce::Colour(0xff101317));
+}
+
+void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
     // 1. Brushed Anodized Black Aluminum Chassis Background
     juce::ColourGradient bgGrad(juce::Colour(0xff1c2026), 0.0f, 0.0f,
-                                juce::Colour(0xff101317), 0.0f, static_cast<float>(getHeight()), false);
+                                juce::Colour(0xff101317), 0.0f, static_cast<float>(kBaseH), false);
     g.setGradientFill(bgGrad);
     g.fillAll();
 
     // Brushed metal horizontal micro-lines
     g.setColour(juce::Colours::white.withAlpha(0.015f));
-    for (int y = 0; y < getHeight(); y += 2) {
-        g.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
+    for (int y = 0; y < kBaseH; y += 2) {
+        g.drawHorizontalLine(y, 0.0f, static_cast<float>(kBaseW));
     }
 
-    // 2. Top Green / Gold Trim Line & Hardware Header
+    // 2. Top Green Trim Line & Header
     g.setColour(juce::Colour(0xff00e65b));
     g.fillRect(18, 8, 1244, 3);
 
-    g.setFont(juce::Font(juce::FontOptions(17.0f, juce::Font::bold)));
+    g.setFont(juce::Font(juce::FontOptions(19.0f, juce::Font::bold)));
     g.setColour(juce::Colours::white);
-    g.drawText("REPLICANT  //  TR-8S", 18, 12, 310, 20, juce::Justification::centredLeft, false);
+    g.drawText("REPLICANT  //  TR-8S", 18, 12, 220, 22, juce::Justification::centredLeft, false);
 
     g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
     g.setColour(juce::Colour(0xff00e65b));
-    g.drawText("RHYTHM PERFORMER  |  ACB + FM + SAMPLE ENGINE  |  FIRMWARE 3.00 (1:1)",
-               310, 13, 520, 18, juce::Justification::centredLeft, false);
+    g.drawText("RHYTHM PERFORMER  |  ACB + FM + SAMPLES",
+               240, 13, 346, 18, juce::Justification::centredLeft, true);
 
     // 3. Top-Center Tempo + Scatter Panel Box
     juce::Rectangle<float> centerBox(588.0f, 34.0f, 308.0f, 168.0f);
@@ -608,14 +755,14 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
     ReplicantTR8S::TR8SLookAndFeel::drawSevenSegmentNumber(
         g, ledTempoRect, audioProcessor.getEngine().getTempoBpm(), juce::Colour(0xffff2438));
 
-    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xffa8b4c2));
-    g.drawText("TEMPO BPM", 598, 83, 114, 12, juce::Justification::centred, false);
-    g.drawText("FINE", 718, 86, 54, 12, juce::Justification::centred, false);
-    g.drawText("SHUFFLE", 776, 86, 54, 12, juce::Justification::centred, false);
-    g.drawText("ACCENT", 834, 86, 54, 12, juce::Justification::centred, false);
-    g.drawText("DEPTH", 760, 118, 48, 12, juce::Justification::centredLeft, false);
-    g.drawText("SCATTER MODE (1-8)", 598, 180, 288, 14, juce::Justification::centred, false);
+    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xffc4cedb));
+    g.drawText("TEMPO BPM", 598, 83, 114, 14, juce::Justification::centred, false);
+    g.drawText("FINE", 718, 86, 54, 14, juce::Justification::centred, false);
+    g.drawText("SHUFFLE", 776, 86, 54, 14, juce::Justification::centred, false);
+    g.drawText("ACCENT", 834, 86, 54, 14, juce::Justification::centred, false);
+    g.drawText("DEPTH", 760, 118, 54, 14, juce::Justification::centredLeft, false);
+    g.drawText("SCATTER MODE (1-8)", 598, 180, 288, 16, juce::Justification::centred, false);
 
     // 4. Top-Right Master FX & Reverb/Delay Panel Box
     juce::Rectangle<float> masterBox(905.0f, 34.0f, 357.0f, 168.0f);
@@ -625,28 +772,34 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
     g.drawRoundedRectangle(masterBox, 5.0f, 1.2f);
 
     g.setColour(juce::Colour(0xff00e5ff));
-    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    g.drawText("MASTER FX  |  REVERB  |  DELAY  |  BUS", 916, 18, 340, 14, juce::Justification::centredLeft, false);
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.drawText("MASTER FX  |  REVERB  |  DELAY  |  BUS", 916, 14, 250, 16, juce::Justification::centredLeft, false);
 
-    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xffc0cad6));
-    g.drawText("LPF/HPF", 916, 108, 64, 13, juce::Justification::centred, false);
-    g.drawText("DRIVE", 986, 108, 64, 13, juce::Justification::centred, false);
-    g.drawText("REVERB", 1056, 108, 64, 13, juce::Justification::centred, false);
-    g.drawText("DELAY", 1126, 108, 64, 13, juce::Justification::centred, false);
-    g.drawText("MASTER", 1196, 108, 60, 13, juce::Justification::centred, false);
+    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xffd2dbe6));
+    g.drawText("LPF/HPF", 916, 108, 64, 14, juce::Justification::centred, false);
+    g.drawText("DRIVE", 986, 108, 64, 14, juce::Justification::centred, false);
+    g.drawText("REVERB", 1056, 108, 64, 14, juce::Justification::centred, false);
+    g.drawText("DELAY", 1126, 108, 64, 14, juce::Justification::centred, false);
+    g.drawText("MASTER", 1196, 108, 60, 14, juce::Justification::centred, false);
 
     // Mini status legend inside Master box
     g.setColour(juce::Colour(0xff0d1217));
-    g.fillRoundedRectangle(918.0f, 132.0f, 332.0f, 58.0f, 4.0f);
+    g.fillRoundedRectangle(918.0f, 130.0f, 332.0f, 62.0f, 4.0f);
     g.setColour(juce::Colour(0xff243240));
-    g.drawRoundedRectangle(918.0f, 132.0f, 332.0f, 58.0f, 4.0f, 1.0f);
+    g.drawRoundedRectangle(918.0f, 130.0f, 332.0f, 62.0f, 4.0f, 1.0f);
 
-    g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::plain)));
-    g.setColour(juce::Colour(0xff84f5ff));
-    g.drawText("> Drag & Drop WAV/AIFF/FLAC/MP3 onto any channel or LCD", 928, 138, 316, 16, juce::Justification::centredLeft, false);
-    g.drawText("> Per-Channel REVERB & DELAY + Max 150 Anti-Clip Fader", 928, 154, 316, 16, juce::Justification::centredLeft, false);
-    g.drawText("> Step Pads: Click = On/Off | Right-Click/Shift = Flam", 928, 170, 316, 16, juce::Justification::centredLeft, false);
+    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::plain)));
+    g.setColour(juce::Colour(0xff9ff9ff));
+    g.drawText(tr("> Drop a WAV/AIFF/FLAC/MP3 on a channel or on the LCD",
+                  "> Largue um WAV/AIFF/FLAC/MP3 num canal ou no LCD"),
+               926, 135, 318, 17, juce::Justification::centredLeft, true);
+    g.drawText(tr("> Per-channel REVERB and DELAY, fader up to 150",
+                  "> REVERB e DELAY por canal, fader at\303\251 150"),
+               926, 153, 318, 17, juce::Justification::centredLeft, true);
+    g.drawText(tr("> Steps: click = on/off, right-click or Shift = flam",
+                  "> Passos: clique = ligar/desligar, bot\303\243o direito ou Shift = flam"),
+               926, 171, 318, 17, juce::Justification::centredLeft, true);
 
     // 5. Draw 11 Channel Strips Framing & Labels
     const auto& eng = audioProcessor.getEngine();
@@ -654,6 +807,7 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         const auto& strip = channelStrips[static_cast<size_t>(ch)];
         auto sb = strip.stripBounds.toFloat();
         bool isSel = (eng.getSelectedChannel() == ch);
+        bool muted = eng.isChannelMuted(ch);
         juce::Colour chCol = ReplicantTR8S::TR8SLookAndFeel::getChannelColour(ch);
 
         g.setColour(isSel ? juce::Colour(0xff1b232c) : juce::Colour(0xff14181e));
@@ -662,23 +816,23 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         g.setColour(isSel ? chCol : juce::Colour(0xff28303a));
         g.drawRoundedRectangle(sb, 4.5f, isSel ? 1.8f : 1.0f);
 
-        // Top channel color banner + mixer level readout (0..150) + activity LED
-        g.setColour(chCol.withAlpha(0.85f));
+        // Top channel color banner (cinzento quando o canal esta silenciado)
+        g.setColour(muted ? juce::Colour(0xff59616b) : chCol.withAlpha(0.85f));
         g.fillRoundedRectangle(sb.getX() + 4.0f, sb.getY() + 4.0f, sb.getWidth() - 8.0f, 16.0f, 2.5f);
 
         const auto& voice = eng.getVoice(ch);
         int chLevel150 = juce::jlimit(0, ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL,
                                       static_cast<int>(std::round(voice.getLevel() * static_cast<float>(ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL))));
 
-        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-        g.setColour(juce::Colours::black);
+        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+        g.setColour(muted ? juce::Colour(0xffe6ebf0) : juce::Colours::black);
         g.drawText(TR8SFirmware::CHANNEL_NAMES[ch],
                    static_cast<int>(sb.getX() + 8), static_cast<int>(sb.getY() + 4),
                    30, 16, juce::Justification::centredLeft, false);
 
-        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-        g.setColour(juce::Colours::black.withAlpha(0.82f));
-        g.drawText("LVL " + juce::String(chLevel150),
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setColour(muted ? juce::Colour(0xffe6ebf0) : juce::Colours::black.withAlpha(0.85f));
+        g.drawText(muted ? tr("MUTE", "MUDO") : ("LVL " + juce::String(chLevel150)),
                    static_cast<int>(sb.getX() + 34), static_cast<int>(sb.getY() + 4),
                    52, 16, juce::Justification::centred, false);
 
@@ -689,38 +843,41 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         g.fillEllipse(ledDot);
 
         // Knob labels inside strip (TUNE -> DECAY -> REVERB / DELAY -> CTRL)
-        g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-        g.setColour(juce::Colour(0xff9aa6b4));
-        g.drawText("TUNE", static_cast<int>(sb.getX()), 272, static_cast<int>(sb.getWidth()), 11, juce::Justification::centred, false);
-        g.drawText("DECAY", static_cast<int>(sb.getX()), 325, static_cast<int>(sb.getWidth()), 11, juce::Justification::centred, false);
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffb4becb));
+        g.drawText("TUNE", static_cast<int>(sb.getX()), 273, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
+        g.drawText("DECAY", static_cast<int>(sb.getX()), 326, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
 
-        g.setColour(juce::Colour(0xff7eeeff));
-        g.drawText("REVERB", static_cast<int>(sb.getX() + 4), 375, 50, 11, juce::Justification::centred, false);
-        g.setColour(juce::Colour(0xff68ffb8));
-        g.drawText("DELAY", static_cast<int>(sb.getX() + 53), 375, 50, 11, juce::Justification::centred, false);
+        g.setColour(juce::Colour(0xff8ff0ff));
+        g.drawText("REVERB", static_cast<int>(sb.getX() + 2), 376, 54, 12, juce::Justification::centred, false);
+        g.setColour(juce::Colour(0xff7affc4));
+        g.drawText("DELAY", static_cast<int>(sb.getX() + 53), 376, 54, 12, juce::Justification::centred, false);
 
-        g.setColour(juce::Colour(0xff9aa6b4));
-        g.drawText("CTRL", static_cast<int>(sb.getX()), 430, static_cast<int>(sb.getWidth()), 11, juce::Justification::centred, false);
+        g.setColour(juce::Colour(0xffb4becb));
+        g.drawText("CTRL", static_cast<int>(sb.getX()), 431, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
+
+        // Medidor de nivel (pico recente) a direita do fader
+        drawLevelMeter(g, juce::Rectangle<float>(sb.getX() + 93.0f, 450.0f, 7.0f, 68.0f), peak);
 
         // Tone/Sample short label above trigger pad
         juce::String shortTone = voice.hasCustomSample()
             ? ("[U] " + voice.getCustomSampleName())
             : juce::String(TR8SFirmware::FACTORY_TONES[voice.getToneId()].name);
-        g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::plain)));
-        g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffc842) : juce::Colour(0xff8cd8f0));
-        g.drawText(shortTone, static_cast<int>(sb.getX() + 4), 526, static_cast<int>(sb.getWidth() - 8), 12, juce::Justification::centred, false);
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::plain)));
+        g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffc842) : juce::Colour(0xff9ce2f6));
+        g.drawText(shortTone, static_cast<int>(sb.getX() + 4), 525, static_cast<int>(sb.getWidth() - 8), 14, juce::Justification::centred, true);
     }
 
     // 6. Sequencer Mode Status Banner (right side of Variation row)
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xff7ff7ff));
+    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xff8ffaff));
     int selCh = eng.getSelectedChannel();
     juce::String seqHeader = editingAccentTrack
-        ? "TR-REC TARGET: [ACCENT TRACK]  |  16-STEP SEQUENCER"
-        : ("TR-REC TARGET: [" + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + " - "
+        ? tr("TR-REC TARGET: [ACCENT TRACK]  |  16-STEP SEQUENCER", "TR-REC ALVO: [PISTA DE ACENTOS]  |  SEQUENCIADOR DE 16 PASSOS")
+        : (tr("TR-REC TARGET: [", "TR-REC ALVO: [") + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + " - "
             + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]) + "]  |  VAR ["
             + juce::String::charToString(static_cast<juce::juce_wchar>('A' + eng.getCurrentVariation())) + "]");
-    g.drawText(seqHeader, 860, 600, 402, 36, juce::Justification::centredRight, false);
+    g.drawText(seqHeader, 860, 600, 402, 36, juce::Justification::centredRight, true);
 
     // 7. Draw 16 RGB TR-REC Step Sequencer Pads (1..16)
     int curVar = eng.getCurrentVariation();
@@ -735,6 +892,19 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         juce::Colour(0xffeef4fa)  // Steps 13..16: Classic TR White
     };
 
+    // Regua de posicao de reproducao acima dos passos: o passo atual acende bem a verde
+    for (int s = 0; s < 16; ++s) {
+        auto pr = stepPadRects[static_cast<size_t>(s)].toFloat();
+        const bool here = isRunning && (curPlayStep == s);
+        juce::Rectangle<float> marker(pr.getX() + 8.0f, 640.0f, pr.getWidth() - 16.0f, 4.0f);
+        if (here) {
+            g.setColour(juce::Colour(0xff38ff9c).withAlpha(0.35f));
+            g.fillRoundedRectangle(marker.expanded(0.0f, 2.0f), 3.0f);
+        }
+        g.setColour(here ? juce::Colour(0xff38ff9c) : juce::Colour(0xff1d242c));
+        g.fillRoundedRectangle(marker, 2.0f);
+    }
+
     for (int s = 0; s < 16; ++s) {
         auto r = stepPadRects[static_cast<size_t>(s)].toFloat();
         juce::Colour grpCol = kGroupColours[s / 4];
@@ -742,6 +912,12 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         bool stepActive = (cell.velocity > 0);
         bool isPlayhead = isRunning && (curPlayStep == s);
         bool hasFlam = (cell.flags & 0x0F) != 0;
+
+        // Halo do passo em reproducao
+        if (isPlayhead) {
+            g.setColour(juce::Colours::white.withAlpha(0.30f));
+            g.fillRoundedRectangle(r.expanded(3.0f, 3.0f), 7.0f);
+        }
 
         // Outer pad housing
         g.setColour(juce::Colour(0xff0b0e12));
@@ -766,15 +942,15 @@ void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(ledBar, 2.5f);
 
         // Step Number (1..16)
-        g.setFont(juce::Font(juce::FontOptions(16.0f, juce::Font::bold)));
-        g.setColour((stepActive || isPlayhead) ? juce::Colours::black : grpCol.withAlpha(0.85f));
+        g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
+        g.setColour((stepActive || isPlayhead) ? juce::Colours::black : grpCol.withAlpha(0.9f));
         g.drawText(juce::String(s + 1), innerPad.reduced(0.0f, 16.0f), juce::Justification::centredTop, false);
 
         // Velocity / Substep badge at bottom of pad
         if (stepActive) {
             juce::String tag = hasFlam ? "FLAM" : (cell.velocity > 95 ? "ACC" : (cell.velocity < 65 ? "WEAK" : "ON"));
-            g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-            g.setColour(juce::Colours::black.withAlpha(0.85f));
+            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+            g.setColour(juce::Colours::black.withAlpha(0.88f));
             g.drawText(tag, innerPad.reduced(2.0f, 5.0f), juce::Justification::centredBottom, false);
         }
 

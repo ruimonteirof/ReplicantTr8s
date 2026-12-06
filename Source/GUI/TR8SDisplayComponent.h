@@ -17,14 +17,31 @@ public:
     void refreshSelectorsFromEngine();
     void openSampleFileChooserForChannel(int ch);
 
+    // Navegacao entre kits e padroes (botoes anterior/seguinte e atalhos de teclado)
+    void stepKit(int delta);
+    void stepPattern(int delta);
+
+    // Atualiza textos e dicas ao mudar o idioma
+    void applyLanguage();
+
     std::function<void()> onStateChanged;
 
 private:
+    void openKitBrowser();
+    void openPatternBrowser();
+
     ReplicantTR8SAudioProcessor& processor;
 
     juce::ComboBox kitCombo;
     juce::ComboBox patternCombo;
     juce::ComboBox toneCombo;
+
+    juce::TextButton prevKitBtn { "<" };
+    juce::TextButton nextKitBtn { ">" };
+    juce::TextButton findKitBtn { "FIND" };
+    juce::TextButton prevPtnBtn { "<" };
+    juce::TextButton nextPtnBtn { ">" };
+    juce::TextButton findPtnBtn { "FIND" };
 
     // Quick Kit Bank Buttons (808, 909, 707, 727, 606, CR-78, FM)
     struct QuickKitBtn {

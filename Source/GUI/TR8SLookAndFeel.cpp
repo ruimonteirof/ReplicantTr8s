@@ -171,8 +171,14 @@ void TR8SLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, boo
 }
 
 juce::Font TR8SLookAndFeel::getTextButtonFont(juce::TextButton&, int buttonHeight) {
-    float sz = juce::jlimit(9.5f, 13.5f, static_cast<float>(buttonHeight) * 0.44f);
+    // Tamanho minimo maior para melhorar a legibilidade dos botoes pequenos
+    float sz = juce::jlimit(10.5f, 14.0f, static_cast<float>(buttonHeight) * 0.48f);
     return juce::Font(juce::FontOptions(sz, juce::Font::bold));
+}
+
+juce::Font TR8SLookAndFeel::getComboBoxFont(juce::ComboBox& box) {
+    // As listas pendentes do ecra LCD sao estreitas: tipo de letra compacto
+    return juce::Font(juce::FontOptions(juce::jmin(13.0f, static_cast<float>(box.getHeight()) * 0.62f)));
 }
 
 static void drawDigit7Seg(juce::Graphics& g, float x, float y, float w, float h, int digit, juce::Colour onCol, juce::Colour offCol) {

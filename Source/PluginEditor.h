@@ -5,6 +5,7 @@
 #include "PluginProcessor.h"
 #include "GUI/TR8SLookAndFeel.h"
 #include "GUI/TR8SDisplayComponent.h"
+#include "GUI/TR8SUiSettings.h"
 
 class ReplicantTR8SAudioProcessorEditor : public juce::AudioProcessorEditor,
                                           public juce::FileDragAndDropTarget,
@@ -15,18 +16,44 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
     // FileDragAndDropTarget for dropping WAV/AIFF/FLAC/MP3 onto any channel or LCD
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
 private:
+    // Dimensao logica do desenho. Toda a interface e desenhada a 1280 x 760 e depois
+    // ampliada ou reduzida por uma transformacao, o que torna a janela redimensionavel
+    // com proporcao fixa e sem perder nitidez.
+    static constexpr int kBaseW = 1280;
+    static constexpr int kBaseH = 760;
+    static constexpr int kMinW = 640;
+    static constexpr int kMaxW = 3840;
+
+    class Content : public juce::Component {
+    public:
+        explicit Content(ReplicantTR8SAudioProcessorEditor& o) : owner(o) {}
+        void paint(juce::Graphics& g) override { owner.paintContent(g); }
+        void mouseDown(const juce::MouseEvent& e) override { owner.contentMouseDown(e); }
+
+    private:
+        ReplicantTR8SAudioProcessorEditor& owner;
+    };
+
+    void paintContent(juce::Graphics& g);
+    void contentMouseDown(const juce::MouseEvent& e);
+    void layoutContent();
+    void applyLanguage();
     void timerCallback() override;
     void handleStepPadClick(int stepIdx, const juce::ModifierKeys& mods);
 
     ReplicantTR8SAudioProcessor& audioProcessor;
     ReplicantTR8S::TR8SLookAndFeel lookAndFeel;
+    juce::ComponentBoundsConstrainer constrainer;
+    Content content { *this };
     ReplicantTR8S::TR8SDisplayComponent lcdDisplay;
+    juce::TooltipWindow tooltipWindow { this, 700 };
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 
@@ -97,14 +124,20 @@ private:
 
     juce::TextButton headerFirmwareBtn { "FW: LOAD..." };
     juce::TextButton donateCoffeeBtn { "DONATE A COFFEE" };
+    juce::TextButton langBtn { "PT" };
     juce::String firmwareErrorMsg;
     std::unique_ptr<juce::FileChooser> firmwareChooser;
+
+    // Memoria do tamanho da janela
+    bool sizeDirty = false;
+    juce::uint32 lastResizeMs = 0;
 
     class FirmwareStartupOverlay : public juce::Component {
     public:
         explicit FirmwareStartupOverlay(ReplicantTR8SAudioProcessorEditor& ownerEditor);
         void paint(juce::Graphics& g) override;
         void resized() override;
+        void applyLanguage();
 
     private:
         ReplicantTR8SAudioProcessorEditor& editor;
@@ -112,8 +145,6 @@ private:
     };
 
     FirmwareStartupOverlay firmwareOverlay { *this };
-
-    void mouseDown(const juce::MouseEvent& e) override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ReplicantTR8SAudioProcessorEditor)
 };

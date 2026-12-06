@@ -24,6 +24,7 @@ public:
                       juce::ComboBox& box) override;
 
     juce::Font getTextButtonFont(juce::TextButton&, int buttonHeight) override;
+    juce::Font getComboBoxFont(juce::ComboBox& box) override;
 
     static void drawSevenSegmentNumber(juce::Graphics& g, juce::Rectangle<float> bounds,
                                        double value, juce::Colour ledColour);

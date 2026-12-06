@@ -1,7 +1,199 @@
 #include "TR8SDisplayComponent.h"
 #include "TR8SLookAndFeel.h"
+#include "TR8SUiSettings.h"
 
 namespace ReplicantTR8S {
+
+using UiSettings::tr;
+
+namespace {
+
+// ----------------------------------------------------------------------------
+// Janela de pesquisa de kits e padroes: filtro por texto, so favoritos e marcacao
+// de favoritos. Seleciona e carrega logo ao escolher uma linha (clique ou setas).
+// ----------------------------------------------------------------------------
+class CatalogBrowser : public juce::Component,
+                       private juce::ListBoxModel,
+                       private juce::TextEditor::Listener {
+public:
+    CatalogBrowser(juce::StringArray namesIn, int currentIndex, juce::String catalogKeyIn,
+                   std::function<void(int)> pickCallback)
+        : names(std::move(namesIn)),
+          catalogKey(std::move(catalogKeyIn)),
+          onPick(std::move(pickCallback)),
+          currentIdx(currentIndex)
+    {
+        favourites = UiSettings::loadFavourites(catalogKey);
+
+        searchBox.setTextToShowWhenEmpty(tr("Search by name or number...", "Pesquisar por nome ou n\303\272mero..."),
+                                         juce::Colour(0xff7b8a99));
+        searchBox.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0b1218));
+        searchBox.setColour(juce::TextEditor::textColourId, juce::Colour(0xffd0f4ff));
+        searchBox.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff24485c));
+        searchBox.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff38ff9c));
+        searchBox.setFont(juce::Font(juce::FontOptions(15.0f)));
+        searchBox.addListener(this);
+        addAndMakeVisible(searchBox);
+
+        favOnlyBtn.setButtonText(tr("Favourites only", "S\303\263 favoritos"));
+        favOnlyBtn.setClickingTogglesState(true);
+        favOnlyBtn.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffd0f4ff));
+        favOnlyBtn.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xff38ff9c));
+        favOnlyBtn.onClick = [this] { applyFilter(); };
+        addAndMakeVisible(favOnlyBtn);
+
+        favToggleBtn.setButtonText(tr("Add / remove favourite", "Adicionar / remover favorito"));
+        favToggleBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
+        favToggleBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
+        favToggleBtn.onClick = [this] { toggleFavouriteOfSelection(); };
+        addAndMakeVisible(favToggleBtn);
+
+        list.setModel(this);
+        list.setRowHeight(24);
+        list.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff0b1218));
+        list.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff24485c));
+        list.setOutlineThickness(1);
+        addAndMakeVisible(list);
+
+        applyFilter();
+        setSize(420, 480);
+    }
+
+    void paint(juce::Graphics& g) override { g.fillAll(juce::Colour(0xff101820)); }
+
+    void resized() override {
+        auto b = getLocalBounds().reduced(10);
+        searchBox.setBounds(b.removeFromTop(30));
+        b.removeFromTop(6);
+        auto row = b.removeFromTop(28);
+        favOnlyBtn.setBounds(row.removeFromLeft(row.getWidth() / 2 - 3));
+        row.removeFromLeft(6);
+        favToggleBtn.setBounds(row);
+        b.removeFromTop(6);
+        list.setBounds(b);
+    }
+
+    void parentHierarchyChanged() override {
+        juce::Component::SafePointer<juce::TextEditor> safe(&searchBox);
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr)
+                safe->grabKeyboardFocus();
+        });
+    }
+
+private:
+    // ListBoxModel
+    int getNumRows() override { return visible.size(); }
+
+    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override {
+        if (!juce::isPositiveAndBelow(row, visible.size()))
+            return;
+        const int idx = visible[row];
+        if (selected)
+            g.fillAll(juce::Colour(0xff1f5a73));
+        else if (row % 2 == 1)
+            g.fillAll(juce::Colour(0x0cffffff));
+
+        if (favourites.contains(idx)) {
+            juce::Path star;
+            star.addStar({ 11.0f, static_cast<float>(h) * 0.5f }, 5, 3.6f, 7.4f);
+            g.setColour(juce::Colour(0xffffc83b));
+            g.fillPath(star);
+        }
+
+        g.setColour(selected ? juce::Colours::white : juce::Colour(0xffd0f4ff));
+        g.setFont(juce::Font(juce::FontOptions(14.0f)));
+        g.drawText(names[idx], 26, 0, w - 30, h, juce::Justification::centredLeft, true);
+    }
+
+    void selectedRowsChanged(int lastRowSelected) override {
+        if (suppressPick || !juce::isPositiveAndBelow(lastRowSelected, visible.size()))
+            return;
+        currentIdx = visible[lastRowSelected];
+        onPick(currentIdx);
+    }
+
+    void returnKeyPressed(int) override {
+        if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+            box->dismiss();
+    }
+
+    // TextEditor::Listener
+    void textEditorTextChanged(juce::TextEditor&) override { applyFilter(); }
+
+    void textEditorReturnKeyPressed(juce::TextEditor&) override {
+        if (visible.size() > 0 && list.getSelectedRow() < 0)
+            list.selectRow(0);
+        list.grabKeyboardFocus();
+    }
+
+    void applyFilter() {
+        const juce::String query = searchBox.getText().trim();
+        visible.clear();
+        for (int i = 0; i < names.size(); ++i) {
+            if (favOnlyBtn.getToggleState() && !favourites.contains(i))
+                continue;
+            if (query.isNotEmpty() && !names[i].containsIgnoreCase(query))
+                continue;
+            visible.add(i);
+        }
+
+        suppressPick = true;
+        list.deselectAllRows();
+        list.updateContent();
+        const int row = visible.indexOf(currentIdx);
+        if (row >= 0) {
+            list.selectRow(row);
+            list.scrollToEnsureRowIsOnscreen(row);
+        }
+        suppressPick = false;
+        list.repaint();
+    }
+
+    void toggleFavouriteOfSelection() {
+        const int row = list.getSelectedRow();
+        if (!juce::isPositiveAndBelow(row, visible.size()))
+            return;
+        const int idx = visible[row];
+        if (favourites.contains(idx))
+            favourites.removeFirstMatchingValue(idx);
+        else
+            favourites.add(idx);
+        UiSettings::saveFavourites(catalogKey, favourites);
+        if (favOnlyBtn.getToggleState())
+            applyFilter();
+        else
+            list.repaint();
+    }
+
+    juce::StringArray names;
+    juce::String catalogKey;
+    std::function<void(int)> onPick;
+    int currentIdx = 0;
+    bool suppressPick = false;
+
+    juce::Array<int> favourites;
+    juce::Array<int> visible;
+
+    juce::TextEditor searchBox;
+    juce::ToggleButton favOnlyBtn;
+    juce::TextButton favToggleBtn;
+    juce::ListBox list { "catalog", nullptr };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CatalogBrowser)
+};
+
+juce::String kitLabel(int i) {
+    const auto& k = TR8SFirmware::FACTORY_KITS[i];
+    return juce::String::formatted("KIT %03d: ", k.number) + juce::String(k.name);
+}
+
+juce::String patternLabel(int i) {
+    const auto& p = TR8SFirmware::FACTORY_PATTERNS[i];
+    return "PTN " + juce::String(p.code) + ": " + juce::String(p.name);
+}
+
+} // namespace
 
 TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
     : processor(proc)
@@ -41,6 +233,19 @@ TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
         }
     };
     addAndMakeVisible(toneCombo);
+
+    // Navegacao: anterior, seguinte e pesquisa para kits e padroes
+    for (auto* btn : { &prevKitBtn, &nextKitBtn, &findKitBtn, &prevPtnBtn, &nextPtnBtn, &findPtnBtn }) {
+        btn->setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
+        btn->setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
+        addAndMakeVisible(*btn);
+    }
+    prevKitBtn.onClick = [this]() { stepKit(-1); };
+    nextKitBtn.onClick = [this]() { stepKit(+1); };
+    findKitBtn.onClick = [this]() { openKitBrowser(); };
+    prevPtnBtn.onClick = [this]() { stepPattern(-1); };
+    nextPtnBtn.onClick = [this]() { stepPattern(+1); };
+    findPtnBtn.onClick = [this]() { openPatternBrowser(); };
 
     // Quick Kit Bank Buttons: 808 (Kit 1), 909 (Kit 2), 707 (Kit 3), 727 (Kit 4), 606 (Kit 5), CR-78 (Kit 85), FM (Kit 87)
     static const char* kQuickLabels[7] = { "808", "909", "707", "727", "606", "CR-78", "FM" };
@@ -89,22 +294,48 @@ TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
     };
     addAndMakeVisible(clearSampleBtn);
 
+    applyLanguage();
     rebuildCatalogMenus();
     juce::ignoreUnused(engine);
 }
 
+void TR8SDisplayComponent::applyLanguage() {
+    findKitBtn.setButtonText(tr("FIND", "PESQ."));
+    findPtnBtn.setButtonText(tr("FIND", "PESQ."));
+
+    kitCombo.setTooltip(tr("Factory kit (sound set of the 11 instruments)",
+                           "Kit de f\303\241brica (conjunto de sons dos 11 instrumentos)"));
+    patternCombo.setTooltip(tr("Factory pattern (sequence of the 11 instruments)",
+                               "Padr\303\243o de f\303\241brica (sequ\303\252ncia dos 11 instrumentos)"));
+    toneCombo.setTooltip(tr("Tone of the selected instrument", "Som (tone) do instrumento selecionado"));
+
+    prevKitBtn.setTooltip(tr("Previous kit", "Kit anterior"));
+    nextKitBtn.setTooltip(tr("Next kit", "Kit seguinte"));
+    findKitBtn.setTooltip(tr("Search kits by name or number, with favourites",
+                             "Pesquisar kits por nome ou n\303\272mero, com favoritos"));
+    prevPtnBtn.setTooltip(tr("Previous pattern", "Padr\303\243o anterior"));
+    nextPtnBtn.setTooltip(tr("Next pattern", "Padr\303\243o seguinte"));
+    findPtnBtn.setTooltip(tr("Search patterns by name or number, with favourites",
+                             "Pesquisar padr\303\265es por nome ou n\303\272mero, com favoritos"));
+
+    for (auto& q : quickKitButtons)
+        q.button.setTooltip(tr("Load this kit", "Carregar este kit"));
+
+    loadSampleBtn.setTooltip(tr("Load an audio sample onto the selected instrument",
+                                "Carregar uma amostra de \303\241udio no instrumento selecionado"));
+    reverseSampleBtn.setTooltip(tr("Reverse the user sample", "Inverter a amostra do utilizador"));
+    clearSampleBtn.setTooltip(tr("Remove the user sample", "Remover a amostra do utilizador"));
+    repaint();
+}
+
 void TR8SDisplayComponent::rebuildCatalogMenus() {
     kitCombo.clear(juce::dontSendNotification);
-    for (int i = 0; i < TR8SFirmware::NUM_KITS; ++i) {
-        const auto& k = TR8SFirmware::FACTORY_KITS[i];
-        kitCombo.addItem(juce::String::formatted("KIT %03d: ", k.number) + juce::String(k.name), i + 1);
-    }
+    for (int i = 0; i < TR8SFirmware::NUM_KITS; ++i)
+        kitCombo.addItem(kitLabel(i), i + 1);
 
     patternCombo.clear(juce::dontSendNotification);
-    for (int i = 0; i < TR8SFirmware::NUM_PATTERNS; ++i) {
-        const auto& p = TR8SFirmware::FACTORY_PATTERNS[i];
-        patternCombo.addItem("PTN " + juce::String(p.code) + ": " + juce::String(p.name), i + 1);
-    }
+    for (int i = 0; i < TR8SFirmware::NUM_PATTERNS; ++i)
+        patternCombo.addItem(patternLabel(i), i + 1);
 
     toneCombo.clear(juce::dontSendNotification);
     for (int i = 0; i < TR8SFirmware::NUM_TONES; ++i) {
@@ -125,10 +356,62 @@ void TR8SDisplayComponent::refreshSelectorsFromEngine() {
     repaint();
 }
 
+void TR8SDisplayComponent::stepKit(int delta) {
+    auto& eng = processor.getEngine();
+    const int n = TR8SFirmware::NUM_KITS;
+    const int next = ((eng.getCurrentKitIndex() + delta) % n + n) % n;
+    eng.loadFactoryKit(next);
+    refreshSelectorsFromEngine();
+    if (onStateChanged) onStateChanged();
+}
+
+void TR8SDisplayComponent::stepPattern(int delta) {
+    auto& eng = processor.getEngine();
+    const int n = TR8SFirmware::NUM_PATTERNS;
+    const int next = ((eng.getCurrentPatternIndex() + delta) % n + n) % n;
+    eng.loadFactoryPattern(next, false);
+    refreshSelectorsFromEngine();
+    if (onStateChanged) onStateChanged();
+}
+
+void TR8SDisplayComponent::openKitBrowser() {
+    juce::StringArray names;
+    for (int i = 0; i < TR8SFirmware::NUM_KITS; ++i)
+        names.add(kitLabel(i));
+
+    juce::Component::SafePointer<TR8SDisplayComponent> safe(this);
+    auto browser = std::make_unique<CatalogBrowser>(
+        names, processor.getEngine().getCurrentKitIndex(), "kits",
+        [safe](int idx) {
+            if (safe == nullptr) return;
+            safe->processor.getEngine().loadFactoryKit(idx);
+            safe->refreshSelectorsFromEngine();
+            if (safe->onStateChanged) safe->onStateChanged();
+        });
+    juce::CallOutBox::launchAsynchronously(std::move(browser), findKitBtn.getScreenBounds(), nullptr);
+}
+
+void TR8SDisplayComponent::openPatternBrowser() {
+    juce::StringArray names;
+    for (int i = 0; i < TR8SFirmware::NUM_PATTERNS; ++i)
+        names.add(patternLabel(i));
+
+    juce::Component::SafePointer<TR8SDisplayComponent> safe(this);
+    auto browser = std::make_unique<CatalogBrowser>(
+        names, processor.getEngine().getCurrentPatternIndex(), "patterns",
+        [safe](int idx) {
+            if (safe == nullptr) return;
+            safe->processor.getEngine().loadFactoryPattern(idx, false);
+            safe->refreshSelectorsFromEngine();
+            if (safe->onStateChanged) safe->onStateChanged();
+        });
+    juce::CallOutBox::launchAsynchronously(std::move(browser), findPtnBtn.getScreenBounds(), nullptr);
+}
+
 void TR8SDisplayComponent::openSampleFileChooserForChannel(int ch) {
     processor.getEngine().setSelectedChannel(ch);
     fileChooser = std::make_unique<juce::FileChooser>(
-        "Load Audio Sample for Channel " + juce::String(TR8SFirmware::CHANNEL_NAMES[ch]),
+        tr("Load Audio Sample for Channel ", "Carregar amostra de \303\241udio para o canal ") + juce::String(TR8SFirmware::CHANNEL_NAMES[ch]),
         juce::File::getSpecialLocation(juce::File::userHomeDirectory),
         "*.wav;*.aiff;*.aif;*.flac;*.mp3;*.ogg");
 
@@ -139,7 +422,7 @@ void TR8SDisplayComponent::openSampleFileChooserForChannel(int ch) {
             if (processor.getEngine().loadSampleForChannel(ch, result)) {
                 processor.getEngine().triggerChannel(ch, 0.95f, false);
                 processor.notifyParameterPopup(
-                    juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + " SAMPLE LOADED",
+                    juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + tr(" SAMPLE LOADED", " AMOSTRA CARREGADA"),
                     result.getFileName(), 1.0f);
                 refreshSelectorsFromEngine();
                 if (onStateChanged) onStateChanged();
@@ -153,9 +436,15 @@ void TR8SDisplayComponent::resized() {
     int bottomCtrlH = 46;
     auto ctrlArea = b.removeFromBottom(bottomCtrlH);
 
-    // Row 1 of bottom controls: KIT combo + Quick Kit buttons (808, 909, 707, 727, 606, CR-78, FM)
+    // Linha 1: [<] KIT [>] [PESQ] + botoes rapidos (808, 909, 707, 727, 606, CR-78, FM)
     auto row1 = ctrlArea.removeFromTop(21);
-    kitCombo.setBounds(row1.removeFromLeft(175));
+    prevKitBtn.setBounds(row1.removeFromLeft(22));
+    row1.removeFromLeft(2);
+    kitCombo.setBounds(row1.removeFromLeft(128));
+    row1.removeFromLeft(2);
+    nextKitBtn.setBounds(row1.removeFromLeft(22));
+    row1.removeFromLeft(2);
+    findKitBtn.setBounds(row1.removeFromLeft(44));
     row1.removeFromLeft(4);
     int qBtnW = (row1.getWidth()) / 7;
     for (int i = 0; i < 7; ++i) {
@@ -163,9 +452,15 @@ void TR8SDisplayComponent::resized() {
     }
 
     ctrlArea.removeFromTop(4);
-    // Row 2 of bottom controls: PTN combo + TONE combo + Sample buttons
+    // Linha 2: [<] PTN [>] [PESQ] + TONE + botoes de amostra
     auto row2 = ctrlArea;
-    patternCombo.setBounds(row2.removeFromLeft(160));
+    prevPtnBtn.setBounds(row2.removeFromLeft(22));
+    row2.removeFromLeft(2);
+    patternCombo.setBounds(row2.removeFromLeft(128));
+    row2.removeFromLeft(2);
+    nextPtnBtn.setBounds(row2.removeFromLeft(22));
+    row2.removeFromLeft(2);
+    findPtnBtn.setBounds(row2.removeFromLeft(44));
     row2.removeFromLeft(4);
     clearSampleBtn.setBounds(row2.removeFromRight(36));
     row2.removeFromRight(2);
@@ -216,13 +511,12 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
 
     g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
     g.setColour(juce::Colour(0xff84f5ff));
-    juce::String statusLeft = "PTN " + engine.getCurrentPatternCode() + " "
-        + engine.getCurrentPatternName().paddedRight(' ', 15)
-        + " | KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1) + " "
-        + engine.getCurrentKitName().paddedRight(' ', 14);
-    g.drawText(statusLeft, topBar.reduced(6.0f, 0.0f), juce::Justification::centredLeft, false);
+    juce::String statusLeft = "PTN " + engine.getCurrentPatternCode() + "  " + engine.getCurrentPatternName()
+        + "  |  KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1)
+        + "  " + engine.getCurrentKitName();
+    g.drawText(statusLeft, topBar.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
 
-    juce::String statusRight = juce::String::formatted("VAR [%c]  STEP %02d/16  FW 3.00",
+    juce::String statusRight = juce::String::formatted("VAR [%c]  STEP %02d/16",
         'A' + engine.getCurrentVariation(),
         engine.getCurrentStep() + 1);
     g.setColour(juce::Colour(0xff38ff9c));
@@ -237,17 +531,17 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
 
     // Left Pane: Selected Channel & Tone / Sample Name
     g.setColour(chCol);
-    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+    g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
     g.drawText(juce::String::formatted("CH %02d [", selCh + 1)
                + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + "] - "
                + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]),
-               leftPane.removeFromTop(16.0f), juce::Justification::centredLeft, false);
+               leftPane.removeFromTop(17.0f), juce::Justification::centredLeft, false);
 
     // Engine / Sample Tag + Tone Name
     juce::String srcBadge;
     juce::String instName;
     if (voice.hasCustomSample()) {
-        srcBadge = voice.isSampleReversed() ? "USER SMP [REV]" : "USER SAMPLE";
+        srcBadge = voice.isSampleReversed() ? tr("USER SMP [REV]", "AMOSTRA [REV]") : tr("USER SAMPLE", "AMOSTRA");
         instName = voice.getCustomSampleName();
     } else {
         srcBadge = (tone.engineType == 1) ? "ACB CIRCUIT" : (tone.engineType == 3 ? "FM 2-OP" : "PCM SYNTH");
@@ -256,8 +550,8 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
 
     auto toneRow = leftPane.removeFromTop(18.0f);
     g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffb82b) : juce::Colour(0xff42ffd4));
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.drawText(srcBadge + "  >>  " + instName, toneRow, juce::Justification::centredLeft, false);
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.drawText(srcBadge + "  >>  " + instName, toneRow, juce::Justification::centredLeft, true);
 
     leftPane.removeFromTop(3.0f);
 
@@ -280,12 +574,12 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
     float barW = leftPane.getWidth() / static_cast<float>(bars.size());
     for (size_t i = 0; i < bars.size(); ++i) {
         auto slot = leftPane.removeFromLeft(barW).reduced(1.5f, 0.0f);
-        g.setColour((i == 2 || i == 3) ? juce::Colour(0xff68ffb8) : juce::Colour(0xff7ec8e3));
-        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-        g.drawText(bars[i].name, slot.removeFromTop(11.0f), juce::Justification::centred, false);
+        g.setColour((i == 2 || i == 3) ? juce::Colour(0xff68ffb8) : juce::Colour(0xff9ad8ee));
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.drawText(bars[i].name, slot.removeFromTop(12.0f), juce::Justification::centred, false);
 
-        auto valLabel = slot.removeFromBottom(11.0f);
-        g.setColour(juce::Colour(0xffd8faff));
+        auto valLabel = slot.removeFromBottom(12.0f);
+        g.setColour(juce::Colour(0xffe8fcff));
         g.drawText(bars[i].text, valLabel, juce::Justification::centred, false);
 
         auto meterRect = slot.reduced(5.0f, 1.0f);
@@ -346,9 +640,10 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
     g.strokePath(scopePath, juce::PathStrokeType(1.1f));
 
     // Top-right label inside waveform box
-    g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xff84f5ff).withAlpha(0.8f));
-    g.drawText("WAVEFORM / DRAG & DROP WAV HERE", rightPane.reduced(5.0f, 3.0f), juce::Justification::topRight, false);
+    g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xff9ff9ff).withAlpha(0.9f));
+    g.drawText(tr("WAVEFORM / DRAG & DROP WAV HERE", "ONDA / ARRASTE UM WAV PARA AQUI"),
+               rightPane.reduced(5.0f, 3.0f), juce::Justification::topRight, true);
 
     // 5. Recent Parameter Edit Popup Overlay (shown for 1.8 seconds when a knob/fader is moved)
     juce::uint32 nowMs = juce::Time::getMillisecondCounter();
@@ -359,11 +654,11 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
         g.setColour(juce::Colour(0xff38ff9c));
         g.drawRoundedRectangle(popRect, 4.0f, 1.5f);
 
-        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
         g.setColour(juce::Colours::white);
         g.drawText(processor.getPopupTitle() + ": " + processor.getPopupValueText(),
                    popRect.reduced(8.0f, 5.0f).removeFromTop(18.0f),
-                   juce::Justification::centred, false);
+                   juce::Justification::centred, true);
 
         auto barArea = popRect.reduced(14.0f, 7.0f).removeFromBottom(10.0f);
         g.setColour(juce::Colour(0xff103647));
