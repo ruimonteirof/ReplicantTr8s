@@ -29,6 +29,9 @@ public:
 private:
     void openKitBrowser();
     void openPatternBrowser();
+    void openSampleLibrary();
+    void chooseLibraryFolder();
+    void loadLibrarySample(const juce::File& file);
 
     ReplicantTR8SAudioProcessor& processor;
 
@@ -50,11 +53,13 @@ private:
     };
     std::array<QuickKitBtn, 7> quickKitButtons;
 
+    juce::TextButton libBtn { "LIBRARY" };
     juce::TextButton loadSampleBtn { "LOAD SMP" };
     juce::TextButton reverseSampleBtn { "REV" };
     juce::TextButton clearSampleBtn { "CLR" };
 
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::FileChooser> folderChooser;
 };
 
 } // namespace ReplicantTR8S

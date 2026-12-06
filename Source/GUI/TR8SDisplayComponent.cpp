@@ -1,6 +1,10 @@
 #include "TR8SDisplayComponent.h"
 #include "TR8SLookAndFeel.h"
 #include "TR8SUiSettings.h"
+#include <algorithm>
+#include <atomic>
+#include <functional>
+#include <memory>
 
 namespace ReplicantTR8S {
 
@@ -183,6 +187,202 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CatalogBrowser)
 };
 
+// ----------------------------------------------------------------------------
+// Biblioteca de amostras do utilizador: percorre uma pasta (e subpastas) em segundo plano,
+// filtra por texto e carrega a amostra escolhida no instrumento selecionado. Serve para
+// juntar bancos de sons proprios, por exemplo bateria de house em WAV.
+// ----------------------------------------------------------------------------
+class SampleLibraryBrowser : public juce::Component,
+                             private juce::ListBoxModel,
+                             private juce::TextEditor::Listener {
+public:
+    SampleLibraryBrowser(juce::File folderIn, juce::String targetName,
+                         std::function<void(const juce::File&)> pickCallback,
+                         std::function<void()> changeFolderCallback)
+        : folder(std::move(folderIn)),
+          target(std::move(targetName)),
+          onPick(std::move(pickCallback)),
+          onChangeFolder(std::move(changeFolderCallback))
+    {
+        searchBox.setTextToShowWhenEmpty(tr("Search: kick, clap, hat, 909...", "Pesquisar: kick, clap, hat, 909..."),
+                                         juce::Colour(0xff7b8a99));
+        searchBox.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff0b1218));
+        searchBox.setColour(juce::TextEditor::textColourId, juce::Colour(0xffd0f4ff));
+        searchBox.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff24485c));
+        searchBox.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff38ff9c));
+        searchBox.setFont(juce::Font(juce::FontOptions(15.0f)));
+        searchBox.addListener(this);
+        addAndMakeVisible(searchBox);
+
+        changeBtn.setButtonText(tr("CHANGE FOLDER", "MUDAR PASTA"));
+        changeBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
+        changeBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
+        changeBtn.onClick = [this] { if (onChangeFolder) onChangeFolder(); };
+        addAndMakeVisible(changeBtn);
+
+        list.setModel(this);
+        list.setRowHeight(24);
+        list.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff0b1218));
+        list.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff24485c));
+        list.setOutlineThickness(1);
+        addAndMakeVisible(list);
+
+        setSize(480, 520);
+        startScan();
+    }
+
+    ~SampleLibraryBrowser() override {
+        if (cancelFlag != nullptr)
+            cancelFlag->store(true);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colour(0xff101820));
+        auto b = getLocalBounds().reduced(10);
+        b.removeFromTop(30 + 6 + 28 + 6);
+        auto status = b.removeFromBottom(34);
+        g.setFont(juce::Font(juce::FontOptions(12.0f)));
+        g.setColour(juce::Colour(0xff9fb4c4));
+        g.drawFittedText((scanning ? tr("Scanning folder...", "A ler a pasta...")
+                                   : juce::String(visible.size()) + " / " + juce::String(allFiles.size())
+                                         + tr(" files", " ficheiros"))
+                             + "   |   " + tr("Selecting loads onto ", "Escolher carrega em ") + target
+                             + tr(". Up and down arrows browse.", ". As setas cima e baixo percorrem a lista."),
+                         status, juce::Justification::centredLeft, 2, 1.0f);
+    }
+
+    void resized() override {
+        auto b = getLocalBounds().reduced(10);
+        searchBox.setBounds(b.removeFromTop(30));
+        b.removeFromTop(6);
+        changeBtn.setBounds(b.removeFromTop(28));
+        b.removeFromTop(6);
+        b.removeFromBottom(34);
+        list.setBounds(b);
+    }
+
+    void parentHierarchyChanged() override {
+        juce::Component::SafePointer<juce::TextEditor> safe(&searchBox);
+        juce::MessageManager::callAsync([safe] {
+            if (safe != nullptr)
+                safe->grabKeyboardFocus();
+        });
+    }
+
+private:
+    void startScan() {
+        if (cancelFlag != nullptr)
+            cancelFlag->store(true);
+        cancelFlag = std::make_shared<std::atomic<bool>>(false);
+        scanning = true;
+        allFiles.clear();
+        names.clear();
+        applyFilter();
+
+        auto flag = cancelFlag;
+        const juce::File root = folder;
+        juce::Component::SafePointer<SampleLibraryBrowser> safe(this);
+        juce::Thread::launch([flag, root, safe] {
+            juce::Array<juce::File> found;
+            for (const auto& entry : juce::RangedDirectoryIterator(root, true, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg",
+                                                                   juce::File::findFiles)) {
+                if (flag->load())
+                    return;
+                found.add(entry.getFile());
+                if (found.size() >= 20000)
+                    break;
+            }
+            std::sort(found.begin(), found.end(), [](const juce::File& a, const juce::File& b) {
+                return a.getFullPathName().compareNatural(b.getFullPathName()) < 0;
+            });
+            juce::MessageManager::callAsync([safe, flag, found] {
+                if (safe != nullptr && !flag->load())
+                    safe->scanFinished(found);
+            });
+        });
+    }
+
+    void scanFinished(const juce::Array<juce::File>& found) {
+        allFiles = found;
+        names.clear();
+        for (const auto& f : allFiles) {
+            juce::String rel = f.getRelativePathFrom(folder).replaceCharacter('\\', '/');
+            names.add(rel.upToLastOccurrenceOf(".", false, false).replace("/", "  /  "));
+        }
+        scanning = false;
+        applyFilter();
+    }
+
+    // ListBoxModel
+    int getNumRows() override { return visible.size(); }
+
+    void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override {
+        if (!juce::isPositiveAndBelow(row, visible.size()))
+            return;
+        if (selected)
+            g.fillAll(juce::Colour(0xff1f5a73));
+        else if (row % 2 == 1)
+            g.fillAll(juce::Colour(0x0cffffff));
+        g.setColour(selected ? juce::Colours::white : juce::Colour(0xffd0f4ff));
+        g.setFont(juce::Font(juce::FontOptions(13.5f)));
+        g.drawText(names[visible[row]], 10, 0, w - 14, h, juce::Justification::centredLeft, true);
+    }
+
+    void selectedRowsChanged(int lastRowSelected) override {
+        if (!juce::isPositiveAndBelow(lastRowSelected, visible.size()))
+            return;
+        if (onPick)
+            onPick(allFiles[visible[lastRowSelected]]);
+    }
+
+    void returnKeyPressed(int) override {
+        if (auto* box = findParentComponentOfClass<juce::CallOutBox>())
+            box->dismiss();
+    }
+
+    // TextEditor::Listener
+    void textEditorTextChanged(juce::TextEditor&) override { applyFilter(); }
+
+    void textEditorReturnKeyPressed(juce::TextEditor&) override {
+        if (visible.size() > 0 && list.getSelectedRow() < 0)
+            list.selectRow(0);
+        list.grabKeyboardFocus();
+    }
+
+    void applyFilter() {
+        const auto tokens = juce::StringArray::fromTokens(searchBox.getText().trim(), " ", "");
+        visible.clear();
+        for (int i = 0; i < names.size(); ++i) {
+            bool ok = true;
+            for (const auto& t : tokens)
+                if (t.isNotEmpty() && !names[i].containsIgnoreCase(t)) { ok = false; break; }
+            if (ok)
+                visible.add(i);
+        }
+        list.deselectAllRows();
+        list.updateContent();
+        list.repaint();
+        repaint();
+    }
+
+    juce::File folder;
+    juce::String target;
+    std::function<void(const juce::File&)> onPick;
+    std::function<void()> onChangeFolder;
+
+    juce::Array<juce::File> allFiles;
+    juce::StringArray names;
+    juce::Array<int> visible;
+    bool scanning = false;
+    std::shared_ptr<std::atomic<bool>> cancelFlag;
+
+    juce::TextEditor searchBox;
+    juce::TextButton changeBtn;
+    juce::ListBox list { "samplelib", nullptr };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleLibraryBrowser)
+};
+
 juce::String kitLabel(int i) {
     const auto& k = TR8SFirmware::FACTORY_KITS[i];
     return juce::String::formatted("KIT %03d: ", k.number) + juce::String(k.name);
@@ -273,6 +473,11 @@ TR8SDisplayComponent::TR8SDisplayComponent(ReplicantTR8SAudioProcessor& proc)
     };
     addAndMakeVisible(loadSampleBtn);
 
+    libBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3a2a10));
+    libBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffffc83b));
+    libBtn.onClick = [this]() { openSampleLibrary(); };
+    addAndMakeVisible(libBtn);
+
     reverseSampleBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1a2634));
     reverseSampleBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff9ce6ff));
     reverseSampleBtn.onClick = [this]() {
@@ -323,6 +528,9 @@ void TR8SDisplayComponent::applyLanguage() {
 
     loadSampleBtn.setTooltip(tr("Load an audio sample onto the selected instrument",
                                 "Carregar uma amostra de \303\241udio no instrumento selecionado"));
+    libBtn.setButtonText(tr("LIBRARY", "BIBLIOT."));
+    libBtn.setTooltip(tr("Browse your own sample folder (for example house drum one-shots) and load onto the selected instrument",
+                         "Percorrer a sua pasta de amostras (por exemplo bateria de house) e carregar no instrumento selecionado"));
     reverseSampleBtn.setTooltip(tr("Reverse the user sample", "Inverter a amostra do utilizador"));
     clearSampleBtn.setTooltip(tr("Remove the user sample", "Remover a amostra do utilizador"));
     repaint();
@@ -408,6 +616,68 @@ void TR8SDisplayComponent::openPatternBrowser() {
     juce::CallOutBox::launchAsynchronously(std::move(browser), findPtnBtn.getScreenBounds(), nullptr);
 }
 
+void TR8SDisplayComponent::openSampleLibrary() {
+    const juce::File dir(UiSettings::get("sampleLibDir", ""));
+    if (!dir.isDirectory()) {
+        chooseLibraryFolder();
+        return;
+    }
+
+    const int ch = processor.getEngine().getSelectedChannel();
+    auto content = std::make_unique<SampleLibraryBrowser>(
+        dir, juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + " - " + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[ch]),
+        [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)](const juce::File& f) {
+            if (safe != nullptr)
+                safe->loadLibrarySample(f);
+        },
+        [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)]() {
+            if (safe == nullptr)
+                return;
+            // Fecha a janela e abre o seletor de pasta fora dela
+            juce::MessageManager::callAsync([safe] {
+                if (safe != nullptr)
+                    safe->chooseLibraryFolder();
+            });
+        });
+
+    auto* raw = content.release();
+    juce::CallOutBox::launchAsynchronously(std::unique_ptr<juce::Component>(raw),
+                                           getScreenBounds().removeFromBottom(60), nullptr);
+}
+
+void TR8SDisplayComponent::chooseLibraryFolder() {
+    juce::File start(UiSettings::get("sampleLibDir", ""));
+    if (!start.isDirectory())
+        start = juce::File::getSpecialLocation(juce::File::userMusicDirectory);
+
+    folderChooser = std::make_unique<juce::FileChooser>(
+        tr("Choose the folder with your samples (subfolders are included)",
+           "Escolha a pasta com as suas amostras (as subpastas s\303\243o inclu\303\255das)"), start);
+    folderChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                               [safe = juce::Component::SafePointer<TR8SDisplayComponent>(this)](const juce::FileChooser& fc) {
+        if (safe == nullptr)
+            return;
+        const auto result = fc.getResult();
+        if (result.isDirectory()) {
+            UiSettings::set("sampleLibDir", result.getFullPathName());
+            safe->openSampleLibrary();
+        }
+    });
+}
+
+void TR8SDisplayComponent::loadLibrarySample(const juce::File& file) {
+    auto& eng = processor.getEngine();
+    const int ch = eng.getSelectedChannel();
+    if (eng.loadSampleForChannel(ch, file)) {
+        eng.triggerChannel(ch, 0.95f, false);
+        processor.notifyParameterPopup(
+            juce::String(TR8SFirmware::CHANNEL_NAMES[ch]) + tr(" SAMPLE LOADED", " AMOSTRA CARREGADA"),
+            file.getFileName(), 1.0f);
+        refreshSelectorsFromEngine();
+        if (onStateChanged) onStateChanged();
+    }
+}
+
 void TR8SDisplayComponent::openSampleFileChooserForChannel(int ch) {
     processor.getEngine().setSelectedChannel(ch);
     fileChooser = std::make_unique<juce::FileChooser>(
@@ -487,10 +757,12 @@ void TR8SDisplayComponent::resized() {
     b.removeFromTop(gap);
     // Linha 5: amostra do utilizador
     row = b.removeFromTop(rowH);
-    clearSampleBtn.setBounds(row.removeFromRight(row.getWidth() / 4));
+    clearSampleBtn.setBounds(row.removeFromRight(46));
     row.removeFromRight(3);
-    reverseSampleBtn.setBounds(row.removeFromRight(row.getWidth() / 3));
+    reverseSampleBtn.setBounds(row.removeFromRight(46));
     row.removeFromRight(3);
+    libBtn.setBounds(row.removeFromLeft(86));
+    row.removeFromLeft(3);
     loadSampleBtn.setBounds(row);
 }
 

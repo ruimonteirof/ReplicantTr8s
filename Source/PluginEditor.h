@@ -91,6 +91,8 @@ private:
     juce::Slider scatterDepthKnob;
     juce::Slider reverbKnob;
     juce::Slider delayKnob;
+    juce::Slider delayTimeKnob;
+    juce::Slider delayFeedbackKnob;
     juce::Slider masterFilterKnob;
     juce::Slider masterDriveKnob;
     juce::Slider masterVolKnob;
@@ -101,6 +103,8 @@ private:
     std::unique_ptr<SliderAttachment> scatterDepthAtt;
     std::unique_ptr<SliderAttachment> reverbAtt;
     std::unique_ptr<SliderAttachment> delayAtt;
+    std::unique_ptr<SliderAttachment> delayTimeAtt;
+    std::unique_ptr<SliderAttachment> delayFeedbackAtt;
     std::unique_ptr<SliderAttachment> masterFilterAtt;
     std::unique_ptr<SliderAttachment> masterDriveAtt;
     std::unique_ptr<SliderAttachment> masterVolAtt;
@@ -115,6 +119,11 @@ private:
     juce::TextButton fillInBtn { "FILL IN" };
     juce::TextButton editAccentBtn { "ACCENT STEP" };
     juce::TextButton clearVarBtn { "CLEAR" };
+    juce::TextButton masterFxOnBtn { "ON" };
+    bool fxBypassed = false;
+    bool applyingBypass = false;
+    double savedFilter = 0.5;
+    double savedDrive = 0.1;
     bool editingAccentTrack = false;
 
     // 16 Step Sequencer Rectangles (drawn procedurally for crisp RGB pad lighting)

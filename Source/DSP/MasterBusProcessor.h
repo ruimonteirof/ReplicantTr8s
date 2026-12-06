@@ -17,6 +17,10 @@ public:
 
     void setReverbLevel(float norm) { reverbLevel = norm; }
     void setDelayLevel(float norm) { delayLevel = norm; }
+    // TIME: 0..1 em seis passos (1/16, 1/8T, 1/8, 1/8 pontuada, 1/4, 1/4 pontuada); 0.6 = 1/8 pontuada (comportamento original)
+    void setDelayTime(float norm) { delayTimeNorm = norm; updateDelaySamples(); }
+    // FEEDBACK: 0.5 mantem o comportamento original; abaixo reduz e acima aumenta as repeticoes
+    void setDelayFeedback(float norm) { delayFeedbackNorm = norm; }
     void setMasterFxFilter(float norm) { masterFilter = norm; } // 0..0.5 LPF, 0.5..1.0 HPF
     void setMasterDrive(float norm) { masterDrive = norm; }
     void setMasterVolume(float norm) { masterVolume = norm; }
@@ -38,6 +42,10 @@ private:
 
     float reverbLevel = 0.50f;
     float delayLevel = 0.45f;
+    float delayTimeNorm = 0.6f;
+    float delayFeedbackNorm = 0.5f;
+    void updateDelaySamples();
+
     float masterFilter = 0.5f;
     float masterDrive = 0.10f;
     float masterVolume = 0.85f;

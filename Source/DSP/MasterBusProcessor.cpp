@@ -42,9 +42,17 @@ void MasterBusProcessor::reset() {
 
 void MasterBusProcessor::setTempoBpm(double bpm) {
     currentBpm = juce::jlimit(40.0, 300.0, bpm);
-    // Dotted 8th note tempo-synced delay
-    double dottedEighthSec = (60.0 / currentBpm) * 0.75;
-    delaySamples = juce::jlimit(256, static_cast<int>(delayBufL.size()) - 4, static_cast<int>(dottedEighthSec * sampleRate));
+    updateDelaySamples();
+}
+
+void MasterBusProcessor::updateDelaySamples() {
+    // Delay sincronizado com o andamento. Por defeito e a colcheia pontuada (0.75 tempo), como antes.
+    static constexpr double kBeats[6] = { 0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5 };
+    if (delayBufL.empty())
+        return;
+    const int idx = juce::jlimit(0, 5, juce::roundToInt(delayTimeNorm * 5.0f));
+    const double sec = (60.0 / currentBpm) * kBeats[idx];
+    delaySamples = juce::jlimit(256, static_cast<int>(delayBufL.size()) - 4, static_cast<int>(sec * sampleRate));
 }
 
 void MasterBusProcessor::processFrame(float& mainL, float& mainR,
@@ -60,7 +68,7 @@ void MasterBusProcessor::processFrame(float& mainL, float& mainR,
         float dlyL = delayBufL[static_cast<size_t>(readPosL)];
         float dlyR = delayBufR[static_cast<size_t>(readPosR)];
 
-        float feedback = 0.36f + delayLevel * 0.28f;
+        float feedback = juce::jlimit(0.0f, 0.92f, 0.36f + delayLevel * 0.28f + (delayFeedbackNorm - 0.5f) * 0.9f);
         delayBufL[static_cast<size_t>(delayWritePos)] = std::tanh(dlySendL + dlyR * feedback);
         delayBufR[static_cast<size_t>(delayWritePos)] = std::tanh(dlySendR + dlyL * feedback);
         delayWritePos = (delayWritePos + 1) % bufSize;

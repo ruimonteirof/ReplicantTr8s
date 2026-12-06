@@ -71,6 +71,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReplicantTR8SAudioProcessor:
         juce::ParameterID{ "DELAY_LEVEL", 1 }, "Delay Level",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.45f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "DELAY_TIME", 1 }, "Delay Time",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.2f), 0.6f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "DELAY_FEEDBACK", 1 }, "Delay Feedback",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "MASTER_FILTER", 1 }, "Master Filter (LPF/HPF)",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.50f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -129,6 +135,8 @@ void ReplicantTR8SAudioProcessor::pushParametersToEngine() {
     engine.setAccentLevel(apvts.getRawParameterValue("ACCENT_LEVEL")->load());
     engine.getMasterBus().setReverbLevel(apvts.getRawParameterValue("REVERB_LEVEL")->load());
     engine.getMasterBus().setDelayLevel(apvts.getRawParameterValue("DELAY_LEVEL")->load());
+    engine.getMasterBus().setDelayTime(apvts.getRawParameterValue("DELAY_TIME")->load());
+    engine.getMasterBus().setDelayFeedback(apvts.getRawParameterValue("DELAY_FEEDBACK")->load());
     engine.getMasterBus().setMasterFxFilter(apvts.getRawParameterValue("MASTER_FILTER")->load());
     engine.getMasterBus().setMasterDrive(apvts.getRawParameterValue("MASTER_DRIVE")->load());
     engine.setTempoBpm(static_cast<double>(apvts.getRawParameterValue("TEMPO_BPM")->load()));
