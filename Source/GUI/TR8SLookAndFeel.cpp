@@ -95,61 +95,74 @@ void TR8SLookAndFeel::drawRotarySlider(juce::Graphics& g, int x, int y, int widt
 void TR8SLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                                        float sliderPos, float /*minSliderPos*/, float /*maxSliderPos*/,
                                        const juce::Slider::SliderStyle /*style*/, juce::Slider& slider) {
-    float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
-    float topY = static_cast<float>(y) + 8.0f;
-    float botY = static_cast<float>(y + height) - 8.0f;
-    float trackH = std::max(10.0f, botY - topY);
+    const float cx = static_cast<float>(x) + static_cast<float>(width) * 0.5f;
+    const float topY = static_cast<float>(y) + 8.0f;
+    const float botY = static_cast<float>(y + height) - 8.0f;
+    const float trackH = std::max(10.0f, botY - topY);
 
     juce::Colour ledCol = slider.findColour(juce::Slider::trackColourId);
     if (ledCol.isTransparent())
         ledCol = juce::Colour(0xff00ff66);
 
-    // 1. Scale calibration ticks along both sides of the fader slot
-    g.setColour(juce::Colour(0xff6c7682));
-    for (int i = 0; i <= 10; ++i) {
-        float ty = topY + (static_cast<float>(i) / 10.0f) * trackH;
-        float tickLen = (i == 0 || i == 5 || i == 10) ? 7.0f : 4.0f;
-        g.drawHorizontalLine(static_cast<int>(ty), cx - 5.0f - tickLen, cx - 5.0f);
-        g.drawHorizontalLine(static_cast<int>(ty), cx + 5.0f, cx + 5.0f + tickLen);
+    // 1. Tubo luminoso (estilo faders iluminados do painel): contorno na cor do canal
+    juce::Rectangle<float> tube(cx - 7.0f, topY - 4.0f, 14.0f, trackH + 8.0f);
+    g.setColour(ledCol.withAlpha(0.16f));
+    g.fillRoundedRectangle(tube.expanded(2.5f), 7.0f);
+    g.setColour(juce::Colour(0xff05070a));
+    g.fillRoundedRectangle(tube, 5.5f);
+
+    // 2. Enchimento luminoso do fundo ate a pega
+    const float clampedPos = juce::jlimit(topY, botY, sliderPos);
+    const float fillTop = clampedPos;
+    if (botY - fillTop > 0.5f) {
+        juce::Rectangle<float> fill(tube.getX() + 3.0f, fillTop, tube.getWidth() - 6.0f, botY + 1.0f - fillTop);
+        juce::ColourGradient fg(ledCol.withAlpha(0.95f), fill.getX(), fill.getY(),
+                                ledCol.withAlpha(0.45f), fill.getX(), fill.getBottom(), false);
+        g.setGradientFill(fg);
+        g.fillRoundedRectangle(fill, 2.5f);
     }
+    g.setColour(ledCol.withAlpha(0.95f));
+    g.drawRoundedRectangle(tube, 5.5f, 1.6f);
 
-    // 2. Recessed dark slot
-    juce::Rectangle<float> slotRect(cx - 3.0f, topY, 6.0f, trackH);
-    g.setColour(juce::Colour(0xff080a0d));
-    g.fillRoundedRectangle(slotRect, 2.5f);
-    g.setColour(juce::Colour(0xff252b33));
-    g.drawRoundedRectangle(slotRect, 2.5f, 1.0f);
-
-    // 3. Illuminated LED bar from bottom to fader cap
-    float clampedPos = juce::jlimit(topY, botY, sliderPos);
-    float fillH = std::max(0.0f, botY - clampedPos);
-    if (fillH > 0.5f) {
-        juce::Rectangle<float> fillRect(cx - 2.0f, clampedPos, 4.0f, fillH);
-        g.setColour(ledCol.withAlpha(0.32f));
-        g.fillRoundedRectangle(fillRect.expanded(2.5f, 1.0f), 3.0f);
-        g.setColour(ledCol);
-        g.fillRoundedRectangle(fillRect, 1.5f);
-    }
-
-    // 4. Translucent illuminated TR-8S fader cap
-    float capW = std::min(static_cast<float>(width) - 6.0f, 26.0f);
-    float capH = 14.0f;
+    // 3. Pega do fader: escura, com aresta superior clara e linha central
+    const float capW = std::min(static_cast<float>(width) - 2.0f, 30.0f);
+    const float capH = 16.0f;
     juce::Rectangle<float> capRect(cx - capW * 0.5f, clampedPos - capH * 0.5f, capW, capH);
 
-    g.setColour(juce::Colours::black.withAlpha(0.65f));
-    g.fillRoundedRectangle(capRect.translated(0.0f, 2.0f), 2.5f);
+    g.setColour(juce::Colours::black.withAlpha(0.7f));
+    g.fillRoundedRectangle(capRect.translated(0.0f, 2.0f), 3.0f);
 
-    juce::ColourGradient capGrad(juce::Colour(0xff2b3138), capRect.getX(), capRect.getY(),
-                                 juce::Colour(0xff14181d), capRect.getX(), capRect.getBottom(), false);
+    juce::ColourGradient capGrad(juce::Colour(0xff4a5058), capRect.getX(), capRect.getY(),
+                                 juce::Colour(0xff15191d), capRect.getX(), capRect.getBottom(), false);
     g.setGradientFill(capGrad);
-    g.fillRoundedRectangle(capRect, 2.5f);
+    g.fillRoundedRectangle(capRect, 3.0f);
 
-    g.setColour(ledCol.withAlpha(0.85f));
-    g.drawRoundedRectangle(capRect, 2.5f, 1.2f);
-
-    // Glowing center line on fader cap
+    g.setColour(juce::Colour(0xff0a0c0e));
+    g.drawRoundedRectangle(capRect, 3.0f, 1.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.35f));
+    g.drawHorizontalLine(static_cast<int>(capRect.getY() + 1.5f), capRect.getX() + 3.0f, capRect.getRight() - 3.0f);
     g.setColour(juce::Colours::white);
-    g.fillRect(capRect.getX() + 2.5f, clampedPos - 1.0f, capRect.getWidth() - 5.0f, 2.0f);
+    g.fillRect(capRect.getX() + 4.0f, clampedPos - 1.0f, capRect.getWidth() - 8.0f, 2.0f);
+}
+
+void TR8SLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& backgroundColour,
+                                           bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) {
+    auto r = button.getLocalBounds().toFloat().reduced(0.5f);
+    const float corner = juce::jmin(6.0f, r.getHeight() * 0.24f);
+
+    juce::Colour c = backgroundColour;
+    if (shouldDrawButtonAsDown)             c = c.darker(0.25f);
+    else if (shouldDrawButtonAsHighlighted) c = c.brighter(0.12f);
+
+    juce::ColourGradient grad(c.brighter(0.10f), r.getX(), r.getY(),
+                              c.darker(0.20f), r.getX(), r.getBottom(), false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(r, corner);
+
+    g.setColour(juce::Colours::black.withAlpha(0.6f));
+    g.drawRoundedRectangle(r, corner, 1.2f);
+    g.setColour(juce::Colours::white.withAlpha(0.07f));
+    g.drawRoundedRectangle(r.reduced(1.3f), juce::jmax(1.0f, corner - 1.0f), 1.0f);
 }
 
 void TR8SLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool /*isButtonDown*/,

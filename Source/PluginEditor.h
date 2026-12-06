@@ -23,13 +23,15 @@ public:
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
 private:
-    // Dimensao logica do desenho. Toda a interface e desenhada a 1280 x 760 e depois
-    // ampliada ou reduzida por uma transformacao, o que torna a janela redimensionavel
-    // com proporcao fixa e sem perder nitidez.
-    static constexpr int kBaseW = 1280;
-    static constexpr int kBaseH = 760;
-    static constexpr int kMinW = 640;
-    static constexpr int kMaxW = 3840;
+    // Dimensao logica do desenho. A interface e desenhada numa altura fixa de 960 unidades e numa
+    // largura logica que se adapta ao formato da janela (1600 a 2100 unidades). Uma transformacao
+    // ajusta o conjunto ao tamanho real, centrado, o que permite redimensionar livremente e usar
+    // ecra inteiro em ecras 16:9 ou panoramicos sem deformar nem perder nitidez.
+    static constexpr int kBaseH = 960;
+    static constexpr int kMinLogicalW = 1600;
+    static constexpr int kMaxLogicalW = 2100;
+    static constexpr int kMinWinW = 800;
+    static constexpr int kMinWinH = 480;
 
     class Content : public juce::Component {
     public:
@@ -45,6 +47,7 @@ private:
     void contentMouseDown(const juce::MouseEvent& e);
     void layoutContent();
     void applyLanguage();
+    void toggleFullscreen();
     void timerCallback() override;
     void handleStepPadClick(int stepIdx, const juce::ModifierKeys& mods);
 
@@ -125,10 +128,14 @@ private:
     juce::TextButton headerFirmwareBtn { "FW: LOAD..." };
     juce::TextButton donateCoffeeBtn { "DONATE A COFFEE" };
     juce::TextButton langBtn { "PT" };
+    juce::TextButton fullBtn { "FULL" };
     juce::String firmwareErrorMsg;
     std::unique_ptr<juce::FileChooser> firmwareChooser;
 
-    // Memoria do tamanho da janela
+    // Memoria do tamanho da janela e estado de ecra inteiro
+    int logicalW = kMinLogicalW;
+    bool enlargedByUs = false;
+    juce::Rectangle<int> restoreSize;
     bool sizeDirty = false;
     juce::uint32 lastResizeMs = 0;
 

@@ -431,113 +431,131 @@ void TR8SDisplayComponent::openSampleFileChooserForChannel(int ch) {
     });
 }
 
+namespace {
+constexpr int kScreenH = 214; // altura do ecra LCD; por baixo ficam os controlos de navegacao
+
+// Paleta do ecra: verde amarelado sobre fundo escuro, como num LCD de caixa de ritmos
+const juce::Colour kLcdBgTop(0xff161c07);
+const juce::Colour kLcdBgBot(0xff0c1004);
+const juce::Colour kLcdLine(0xff4c5a12);
+const juce::Colour kLcdText(0xffe6f23a);
+const juce::Colour kLcdTextDim(0xffb8c43a);
+const juce::Colour kLcdRibbon(0xff2a3309);
+const juce::Colour kLcdPane(0xff0e1305);
+} // namespace
+
 void TR8SDisplayComponent::resized() {
     auto b = getLocalBounds().reduced(8, 6);
-    int bottomCtrlH = 46;
-    auto ctrlArea = b.removeFromBottom(bottomCtrlH);
+    b.removeFromTop(kScreenH);
+    b.removeFromTop(8);
 
-    // Linha 1: [<] KIT [>] [PESQ] + botoes rapidos (808, 909, 707, 727, 606, CR-78, FM)
-    auto row1 = ctrlArea.removeFromTop(21);
-    prevKitBtn.setBounds(row1.removeFromLeft(22));
-    row1.removeFromLeft(2);
-    kitCombo.setBounds(row1.removeFromLeft(128));
-    row1.removeFromLeft(2);
-    nextKitBtn.setBounds(row1.removeFromLeft(22));
-    row1.removeFromLeft(2);
-    findKitBtn.setBounds(row1.removeFromLeft(44));
-    row1.removeFromLeft(4);
-    int qBtnW = (row1.getWidth()) / 7;
-    for (int i = 0; i < 7; ++i) {
-        quickKitButtons[static_cast<size_t>(i)].button.setBounds(row1.removeFromLeft(qBtnW).reduced(1, 0));
-    }
+    const int rowH = 26;
+    const int gap = 5;
 
-    ctrlArea.removeFromTop(4);
-    // Linha 2: [<] PTN [>] [PESQ] + TONE + botoes de amostra
-    auto row2 = ctrlArea;
-    prevPtnBtn.setBounds(row2.removeFromLeft(22));
-    row2.removeFromLeft(2);
-    patternCombo.setBounds(row2.removeFromLeft(128));
-    row2.removeFromLeft(2);
-    nextPtnBtn.setBounds(row2.removeFromLeft(22));
-    row2.removeFromLeft(2);
-    findPtnBtn.setBounds(row2.removeFromLeft(44));
-    row2.removeFromLeft(4);
-    clearSampleBtn.setBounds(row2.removeFromRight(36));
-    row2.removeFromRight(2);
-    reverseSampleBtn.setBounds(row2.removeFromRight(36));
-    row2.removeFromRight(2);
-    loadSampleBtn.setBounds(row2.removeFromRight(68));
-    row2.removeFromRight(4);
-    toneCombo.setBounds(row2);
+    // Linha 1: [<] KIT [>] [PESQ.]
+    auto row = b.removeFromTop(rowH);
+    prevKitBtn.setBounds(row.removeFromLeft(26));
+    row.removeFromLeft(3);
+    findKitBtn.setBounds(row.removeFromRight(52));
+    row.removeFromRight(3);
+    nextKitBtn.setBounds(row.removeFromRight(26));
+    row.removeFromRight(3);
+    kitCombo.setBounds(row);
+
+    b.removeFromTop(gap);
+    // Linha 2: [<] PADRAO [>] [PESQ.]
+    row = b.removeFromTop(rowH);
+    prevPtnBtn.setBounds(row.removeFromLeft(26));
+    row.removeFromLeft(3);
+    findPtnBtn.setBounds(row.removeFromRight(52));
+    row.removeFromRight(3);
+    nextPtnBtn.setBounds(row.removeFromRight(26));
+    row.removeFromRight(3);
+    patternCombo.setBounds(row);
+
+    b.removeFromTop(gap);
+    // Linha 3: tone do instrumento selecionado
+    toneCombo.setBounds(b.removeFromTop(rowH));
+
+    b.removeFromTop(gap);
+    // Linha 4: kits rapidos (808, 909, 707, 727, 606, CR-78, FM)
+    row = b.removeFromTop(rowH);
+    const int qBtnW = row.getWidth() / 7;
+    for (int i = 0; i < 7; ++i)
+        quickKitButtons[static_cast<size_t>(i)].button.setBounds(row.removeFromLeft(qBtnW).reduced(1, 0));
+
+    b.removeFromTop(gap);
+    // Linha 5: amostra do utilizador
+    row = b.removeFromTop(rowH);
+    clearSampleBtn.setBounds(row.removeFromRight(row.getWidth() / 4));
+    row.removeFromRight(3);
+    reverseSampleBtn.setBounds(row.removeFromRight(row.getWidth() / 3));
+    row.removeFromRight(3);
+    loadSampleBtn.setBounds(row);
 }
 
 void TR8SDisplayComponent::paint(juce::Graphics& g) {
     auto fullBounds = getLocalBounds().toFloat();
 
-    // 1. Recessed glossy black bezel around LCD
+    // 1. Moldura preta brilhante em redor do ecra
     g.setColour(juce::Colour(0xff06090c));
     g.fillRoundedRectangle(fullBounds, 6.0f);
     g.setColour(juce::Colour(0xff2c3844));
     g.drawRoundedRectangle(fullBounds.reduced(0.5f), 6.0f, 1.5f);
 
-    // Inner backlit LCD screen area (above the combo/button controls)
-    auto screenRect = fullBounds.reduced(8.0f, 6.0f);
-    screenRect.removeFromBottom(50.0f);
+    auto screenRect = fullBounds.reduced(8.0f, 6.0f).removeFromTop(static_cast<float>(kScreenH));
 
-    juce::ColourGradient lcdGrad(juce::Colour(0xff071821), screenRect.getX(), screenRect.getY(),
-                                 juce::Colour(0xff040f16), screenRect.getX(), screenRect.getBottom(), false);
+    juce::ColourGradient lcdGrad(kLcdBgTop, screenRect.getX(), screenRect.getY(),
+                                 kLcdBgBot, screenRect.getX(), screenRect.getBottom(), false);
     g.setGradientFill(lcdGrad);
     g.fillRoundedRectangle(screenRect, 4.0f);
 
-    // Subtle LCD scanline grid
-    g.setColour(juce::Colour(0xff0d2a38).withAlpha(0.35f));
-    for (float sy = screenRect.getY() + 2.0f; sy < screenRect.getBottom(); sy += 3.0f) {
+    g.setColour(juce::Colour(0xff222a08).withAlpha(0.5f));
+    for (float sy = screenRect.getY() + 2.0f; sy < screenRect.getBottom(); sy += 3.0f)
         g.drawHorizontalLine(static_cast<int>(sy), screenRect.getX() + 2.0f, screenRect.getRight() - 2.0f);
-    }
 
-    g.setColour(juce::Colour(0xff1be0ff).withAlpha(0.45f));
+    g.setColour(kLcdLine);
     g.drawRoundedRectangle(screenRect, 4.0f, 1.2f);
 
     const auto& engine = processor.getEngine();
-    int selCh = engine.getSelectedChannel();
+    const int selCh = engine.getSelectedChannel();
     const auto& voice = engine.getVoice(selCh);
     const auto& tone = TR8SFirmware::FACTORY_TONES[voice.getToneId()];
-    juce::Colour chCol = TR8SLookAndFeel::getChannelColour(selCh);
+    const juce::Colour chCol = TR8SLookAndFeel::getChannelColour(selCh);
 
-    // 2. Top Status Ribbon inside LCD
-    auto topBar = screenRect.reduced(6.0f, 4.0f).removeFromTop(18.0f);
-    g.setColour(juce::Colour(0xff103647));
-    g.fillRoundedRectangle(topBar, 2.5f);
+    auto inner = screenRect.reduced(7.0f, 5.0f);
 
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xff84f5ff));
-    juce::String statusLeft = "PTN " + engine.getCurrentPatternCode() + "  " + engine.getCurrentPatternName()
-        + "  |  KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1)
-        + "  " + engine.getCurrentKitName();
-    g.drawText(statusLeft, topBar.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
+    // 2. Linha de estado 1: padrao e posicao
+    auto line = inner.removeFromTop(17.0f);
+    g.setColour(kLcdRibbon);
+    g.fillRoundedRectangle(line, 2.5f);
+    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+    g.setColour(kLcdText);
+    g.drawText("PTN " + engine.getCurrentPatternCode() + "  " + engine.getCurrentPatternName(),
+               line.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
+    g.setColour(juce::Colour(0xff9dff6a));
+    g.drawText(juce::String::formatted("VAR [%c]  %02d/16", 'A' + engine.getCurrentVariation(), engine.getCurrentStep() + 1),
+               line.reduced(6.0f, 0.0f), juce::Justification::centredRight, false);
 
-    juce::String statusRight = juce::String::formatted("VAR [%c]  STEP %02d/16",
-        'A' + engine.getCurrentVariation(),
-        engine.getCurrentStep() + 1);
-    g.setColour(juce::Colour(0xff38ff9c));
-    g.drawText(statusRight, topBar.reduced(6.0f, 0.0f), juce::Justification::centredRight, false);
+    inner.removeFromTop(3.0f);
+    // Linha de estado 2: kit
+    line = inner.removeFromTop(17.0f);
+    g.setColour(kLcdRibbon);
+    g.fillRoundedRectangle(line, 2.5f);
+    g.setColour(kLcdText);
+    g.drawText("KIT " + juce::String::formatted("%03d", engine.getCurrentKitIndex() + 1) + "  " + engine.getCurrentKitName(),
+               line.reduced(6.0f, 0.0f), juce::Justification::centredLeft, true);
 
-    // 3. Split Main LCD into Left Info/Params Pane & Right Waveform/Scope Pane
-    auto bodyArea = screenRect.reduced(8.0f, 4.0f);
-    bodyArea.removeFromTop(21.0f);
-    auto leftPane = bodyArea.removeFromLeft(bodyArea.getWidth() * 0.48f);
-    bodyArea.removeFromLeft(6.0f);
-    auto rightPane = bodyArea;
+    inner.removeFromTop(5.0f);
 
-    // Left Pane: Selected Channel & Tone / Sample Name
+    // 3. Canal selecionado e tone / amostra
     g.setColour(chCol);
-    g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+    g.setFont(juce::Font(juce::FontOptions(14.5f, juce::Font::bold)));
     g.drawText(juce::String::formatted("CH %02d [", selCh + 1)
                + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + "] - "
                + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]),
-               leftPane.removeFromTop(17.0f), juce::Justification::centredLeft, false);
+               inner.removeFromTop(19.0f), juce::Justification::centredLeft, true);
 
-    // Engine / Sample Tag + Tone Name
     juce::String srcBadge;
     juce::String instName;
     if (voice.hasCustomSample()) {
@@ -547,21 +565,19 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
         srcBadge = (tone.engineType == 1) ? "ACB CIRCUIT" : (tone.engineType == 3 ? "FM 2-OP" : "PCM SYNTH");
         instName = juce::String::formatted("%03d: ", tone.id) + juce::String(tone.name);
     }
+    g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffb82b) : kLcdText);
+    g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    g.drawText(srcBadge + "  >>  " + instName, inner.removeFromTop(17.0f), juce::Justification::centredLeft, true);
 
-    auto toneRow = leftPane.removeFromTop(18.0f);
-    g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffb82b) : juce::Colour(0xff42ffd4));
-    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    g.drawText(srcBadge + "  >>  " + instName, toneRow, juce::Justification::centredLeft, true);
+    inner.removeFromTop(3.0f);
 
-    leftPane.removeFromTop(3.0f);
-
-    // Parameter Bar Graphs (TUNE, DECAY, REV, DLY, CTRL, LEVEL 0..150)
+    // 4. Barras de parametros (TUNE, DECAY, REV, DLY, CTRL, LEVEL 0..150)
     struct ParamBar { const char* name; float val; juce::String text; };
-    float semi = (voice.getTune() - 0.5f) * 24.0f;
-    float revVal = engine.getChannelReverbSend(selCh);
-    float dlyVal = engine.getChannelDelaySend(selCh);
-    int lvl150 = juce::jlimit(0, ACBDrumVoice::MAX_MIXER_LEVEL,
-                              static_cast<int>(std::round(voice.getLevel() * static_cast<float>(ACBDrumVoice::MAX_MIXER_LEVEL))));
+    const float semi = (voice.getTune() - 0.5f) * 24.0f;
+    const float revVal = engine.getChannelReverbSend(selCh);
+    const float dlyVal = engine.getChannelDelaySend(selCh);
+    const int lvl150 = juce::jlimit(0, ACBDrumVoice::MAX_MIXER_LEVEL,
+                                    static_cast<int>(std::round(voice.getLevel() * static_cast<float>(ACBDrumVoice::MAX_MIXER_LEVEL))));
     std::array<ParamBar, 6> bars = {{
         { "TUNE",  voice.getTune(),  juce::String::formatted("%+.1f", semi) },
         { "DECAY", voice.getDecay(), juce::String::formatted("%d", static_cast<int>(std::round(voice.getDecay() * 127.0f))) },
@@ -571,87 +587,86 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
         { "LEVEL", voice.getLevel(), juce::String::formatted("%d", lvl150) }
     }};
 
-    float barW = leftPane.getWidth() / static_cast<float>(bars.size());
+    auto barsArea = inner.removeFromTop(60.0f);
+    const float barW = barsArea.getWidth() / static_cast<float>(bars.size());
     for (size_t i = 0; i < bars.size(); ++i) {
-        auto slot = leftPane.removeFromLeft(barW).reduced(1.5f, 0.0f);
-        g.setColour((i == 2 || i == 3) ? juce::Colour(0xff68ffb8) : juce::Colour(0xff9ad8ee));
+        auto slot = barsArea.removeFromLeft(barW).reduced(2.0f, 0.0f);
+        g.setColour(kLcdTextDim);
         g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
         g.drawText(bars[i].name, slot.removeFromTop(12.0f), juce::Justification::centred, false);
 
         auto valLabel = slot.removeFromBottom(12.0f);
-        g.setColour(juce::Colour(0xffe8fcff));
+        g.setColour(juce::Colour(0xfff4ffb0));
         g.drawText(bars[i].text, valLabel, juce::Justification::centred, false);
 
-        auto meterRect = slot.reduced(5.0f, 1.0f);
-        g.setColour(juce::Colour(0xff0b2330));
+        auto meterRect = slot.reduced(8.0f, 1.0f);
+        g.setColour(juce::Colour(0xff1c2208));
         g.fillRoundedRectangle(meterRect, 2.0f);
-        float fh = meterRect.getHeight() * juce::jlimit(0.0f, 1.0f, bars[i].val);
-        g.setColour(chCol.withAlpha(0.85f));
+        const float fh = meterRect.getHeight() * juce::jlimit(0.0f, 1.0f, bars[i].val);
+        g.setColour(chCol.withAlpha(0.9f));
         g.fillRoundedRectangle(meterRect.getX(), meterRect.getBottom() - fh, meterRect.getWidth(), fh, 2.0f);
     }
 
-    // 4. Right Pane: Real-time Waveform & Envelope Graph + Drag & Drop Sample Zone
-    g.setColour(juce::Colour(0xff06131c));
-    g.fillRoundedRectangle(rightPane, 3.0f);
-    g.setColour(juce::Colour(0xff194961));
-    g.drawRoundedRectangle(rightPane, 3.0f, 1.0f);
+    inner.removeFromTop(4.0f);
 
-    // Center zero-line
-    float midY = rightPane.getCentreY();
-    g.setColour(juce::Colour(0xff143b4f));
-    g.drawHorizontalLine(static_cast<int>(midY), rightPane.getX() + 2.0f, rightPane.getRight() - 2.0f);
+    // 5. Forma de onda do instrumento e osciloscopio da saida
+    auto wavePane = inner;
+    g.setColour(kLcdPane);
+    g.fillRoundedRectangle(wavePane, 3.0f);
+    g.setColour(kLcdLine);
+    g.drawRoundedRectangle(wavePane, 3.0f, 1.0f);
 
-    // Draw selected channel's 128-point waveform
+    const float midY = wavePane.getCentreY();
+    g.setColour(juce::Colour(0xff343c0c));
+    g.drawHorizontalLine(static_cast<int>(midY), wavePane.getX() + 2.0f, wavePane.getRight() - 2.0f);
+
     const auto& wf = voice.getWaveformPreview();
     if (!wf.empty()) {
         juce::Path wavePath;
-        float w = rightPane.getWidth() - 8.0f;
-        float h = rightPane.getHeight() * 0.42f;
-        float startX = rightPane.getX() + 4.0f;
+        const float w = wavePane.getWidth() - 8.0f;
+        const float h = wavePane.getHeight() * 0.42f;
+        const float startX = wavePane.getX() + 4.0f;
         for (size_t i = 0; i < wf.size(); ++i) {
-            float px = startX + (static_cast<float>(i) / static_cast<float>(wf.size() - 1)) * w;
-            float envAtten = std::exp(-static_cast<float>(i) / (25.0f + voice.getDecay() * 110.0f));
-            float py = midY - wf[i] * envAtten * h;
+            const float px = startX + (static_cast<float>(i) / static_cast<float>(wf.size() - 1)) * w;
+            const float envAtten = std::exp(-static_cast<float>(i) / (25.0f + voice.getDecay() * 110.0f));
+            const float py = midY - wf[i] * envAtten * h;
             if (i == 0) wavePath.startNewSubPath(px, midY);
             wavePath.lineTo(px, py);
         }
         wavePath.lineTo(startX + w, midY);
-
         g.setColour(chCol.withAlpha(0.22f));
         g.fillPath(wavePath);
         g.setColour(chCol);
         g.strokePath(wavePath, juce::PathStrokeType(1.4f));
     }
 
-    // Overlay live master output oscilloscope in cyan
     std::array<float, 128> scope {};
     engine.getScopeSnapshot(scope);
     juce::Path scopePath;
-    float sw = rightPane.getWidth() - 8.0f;
-    float sh = rightPane.getHeight() * 0.35f;
-    float sx0 = rightPane.getX() + 4.0f;
+    const float sw = wavePane.getWidth() - 8.0f;
+    const float sh = wavePane.getHeight() * 0.35f;
+    const float sx0 = wavePane.getX() + 4.0f;
     for (size_t i = 0; i < scope.size(); ++i) {
-        float px = sx0 + (static_cast<float>(i) / 127.0f) * sw;
-        float py = midY - juce::jlimit(-1.0f, 1.0f, scope[i]) * sh;
+        const float px = sx0 + (static_cast<float>(i) / 127.0f) * sw;
+        const float py = midY - juce::jlimit(-1.0f, 1.0f, scope[i]) * sh;
         if (i == 0) scopePath.startNewSubPath(px, py);
         else scopePath.lineTo(px, py);
     }
-    g.setColour(juce::Colour(0xff42ffd4).withAlpha(0.65f));
+    g.setColour(juce::Colour(0xffd4f06a).withAlpha(0.65f));
     g.strokePath(scopePath, juce::PathStrokeType(1.1f));
 
-    // Top-right label inside waveform box
-    g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xff9ff9ff).withAlpha(0.9f));
-    g.drawText(tr("WAVEFORM / DRAG & DROP WAV HERE", "ONDA / ARRASTE UM WAV PARA AQUI"),
-               rightPane.reduced(5.0f, 3.0f), juce::Justification::topRight, true);
+    g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    g.setColour(kLcdTextDim.withAlpha(0.9f));
+    g.drawText(tr("WAVEFORM / DROP A WAV HERE", "ONDA / ARRASTE UM WAV PARA AQUI"),
+               wavePane.reduced(5.0f, 2.0f), juce::Justification::topRight, true);
 
-    // 5. Recent Parameter Edit Popup Overlay (shown for 1.8 seconds when a knob/fader is moved)
-    juce::uint32 nowMs = juce::Time::getMillisecondCounter();
+    // 6. Janela temporaria de edicao de parametros (1,8 s depois de mexer num potenciometro)
+    const juce::uint32 nowMs = juce::Time::getMillisecondCounter();
     if (processor.getPopupTitle().isNotEmpty() && (nowMs - processor.getPopupTimestampMs()) < 1800u) {
-        auto popRect = screenRect.withSizeKeepingCentre(230.0f, 44.0f);
-        g.setColour(juce::Colour(0xf2071b26));
+        auto popRect = screenRect.withSizeKeepingCentre(250.0f, 46.0f);
+        g.setColour(juce::Colour(0xf2101505));
         g.fillRoundedRectangle(popRect, 4.0f);
-        g.setColour(juce::Colour(0xff38ff9c));
+        g.setColour(juce::Colour(0xff9dff6a));
         g.drawRoundedRectangle(popRect, 4.0f, 1.5f);
 
         g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
@@ -661,9 +676,9 @@ void TR8SDisplayComponent::paint(juce::Graphics& g) {
                    juce::Justification::centred, true);
 
         auto barArea = popRect.reduced(14.0f, 7.0f).removeFromBottom(10.0f);
-        g.setColour(juce::Colour(0xff103647));
+        g.setColour(kLcdRibbon);
         g.fillRoundedRectangle(barArea, 3.0f);
-        g.setColour(juce::Colour(0xff38ff9c));
+        g.setColour(juce::Colour(0xff9dff6a));
         g.fillRoundedRectangle(barArea.getX(), barArea.getY(),
                                barArea.getWidth() * processor.getPopupNormValue(), barArea.getHeight(), 3.0f);
     }

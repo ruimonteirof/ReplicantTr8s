@@ -142,7 +142,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
     }
 
     // 2. Setup Master & Performance Knobs
-    configureRotaryKnob(tempoKnob, juce::Colour(0xffff2b3a));
+    configureRotaryKnob(tempoKnob, juce::Colour(0xff22ff88));
     configureRotaryKnob(shuffleKnob, juce::Colour(0xffff9a1a));
     configureRotaryKnob(accentKnob, juce::Colour(0xffffd21a));
     configureRotaryKnob(scatterDepthKnob, juce::Colour(0xff38ff9c));
@@ -196,6 +196,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         mb.setScatterActive(!mb.isScatterActive());
         repaint();
     };
+    scatterOnBtn.setButtonText("SCATTER");
     content.addAndMakeVisible(scatterOnBtn);
 
     static const char* kScatterNames[8] = { "REV", "GAT", "RP1", "RP2", "HLF", "CHP", "BIT", "PAN" };
@@ -216,6 +217,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         eng.setPlaying(!eng.isPlaying());
         repaint();
     };
+    startStopBtn.setButtonText("START / STOP");
     content.addAndMakeVisible(startStopBtn);
 
     for (int v = 0; v < 8; ++v) {
@@ -237,6 +239,7 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
         editingAccentTrack = !editingAccentTrack;
         repaint();
     };
+    editAccentBtn.setButtonText("STEP");
     content.addAndMakeVisible(editAccentBtn);
 
     clearVarBtn.onClick = [this]() {
@@ -258,6 +261,11 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
     };
     content.addAndMakeVisible(donateCoffeeBtn);
 
+    fullBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
+    fullBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
+    fullBtn.onClick = [this]() { toggleFullscreen(); };
+    content.addAndMakeVisible(fullBtn);
+
     langBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff14222e));
     langBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff7ff7ff));
     langBtn.onClick = [this]() {
@@ -272,15 +280,25 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
 
     applyLanguage();
 
-    // Janela redimensionavel com proporcao fixa; o tamanho e memorizado entre sessoes.
-    constrainer.setFixedAspectRatio(static_cast<double>(kBaseW) / static_cast<double>(kBaseH));
-    constrainer.setSizeLimits(kMinW, juce::roundToInt(kMinW * kBaseH / static_cast<double>(kBaseW)),
-                              kMaxW, juce::roundToInt(kMaxW * kBaseH / static_cast<double>(kBaseW)));
+    // Janela redimensionavel sem proporcao fixa; o tamanho e memorizado entre sessoes.
+    constrainer.setSizeLimits(kMinWinW, kMinWinH, 7680, 4320);
     setConstrainer(&constrainer);
     setResizable(true, true);
 
-    const int savedW = juce::jlimit(kMinW, kMaxW, ReplicantTR8S::UiSettings::get("uiWidth", juce::String(kBaseW)).getIntValue());
-    setSize(savedW, juce::roundToInt(savedW * kBaseH / static_cast<double>(kBaseW)));
+    int initW = ReplicantTR8S::UiSettings::get("uiW2", "0").getIntValue();
+    int initH = ReplicantTR8S::UiSettings::get("uiH2", "0").getIntValue();
+    if (initW < kMinWinW || initH < kMinWinH) {
+        // Primeira utilizacao: tamanho padrao ajustado ao ecra principal
+        initW = kMinLogicalW;
+        initH = kBaseH;
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const double fit = juce::jmin(1.0, d->userArea.getWidth() * 0.92 / initW,
+                                          (d->userArea.getHeight() - 90) * 0.92 / initH);
+            initW = juce::roundToInt(initW * fit);
+            initH = juce::roundToInt(initH * fit);
+        }
+    }
+    setSize(juce::jlimit(kMinWinW, 7680, initW), juce::jlimit(kMinWinH, 4320, initH));
 
     timerCallback();
     startTimerHz(30);
@@ -288,13 +306,17 @@ ReplicantTR8SAudioProcessorEditor::ReplicantTR8SAudioProcessorEditor(ReplicantTR
 
 ReplicantTR8SAudioProcessorEditor::~ReplicantTR8SAudioProcessorEditor() {
     stopTimer();
-    if (sizeDirty)
-        ReplicantTR8S::UiSettings::set("uiWidth", juce::String(getWidth()));
+    if (sizeDirty && !enlargedByUs) {
+        ReplicantTR8S::UiSettings::set("uiW2", juce::String(getWidth()));
+        ReplicantTR8S::UiSettings::set("uiH2", juce::String(getHeight()));
+    }
     setLookAndFeel(nullptr);
 }
 
 void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
     langBtn.setButtonText(ReplicantTR8S::UiSettings::isPortuguese() ? "IDIOMA: PT" : "LANG: EN");
+    fullBtn.setTooltip(tr("Full screen on or off (F11). In a plugin host the window is enlarged to the screen size",
+                          "Ecr\303\243 inteiro ligado ou desligado (F11). Num anfitri\303\243o de \303\241udio a janela \303\251 ampliada ao tamanho do ecr\303\243"));
     langBtn.setTooltip(tr("Switch interface language (PT / EN)", "Alternar o idioma da interface (PT / EN)"));
     headerFirmwareBtn.setTooltip(tr("Choose a different firmware file", "Escolher outro ficheiro de firmware"));
     donateCoffeeBtn.setTooltip(tr("Opens the original author's donation page", "Abre a p\303\241gina de donativos do autor original"));
@@ -326,7 +348,7 @@ void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
     delayKnob.setTooltip(tr("Master delay level", "N\303\255vel geral de delay"));
     masterVolKnob.setTooltip(tr("Master volume", "Volume geral"));
 
-    scatterOnBtn.setTooltip(tr("Turn Scatter on or off (automatic bar chopping effect)",
+    scatterOnBtn.setTooltip(tr("Scatter pad: turn the automatic bar chopping effect on or off",
                                "Ligar ou desligar o Scatter (efeito autom\303\241tico de corte do compasso)"));
     for (auto& b : scatterTypeBtns)
         b.setTooltip(tr("Scatter type", "Tipo de Scatter"));
@@ -335,8 +357,8 @@ void ReplicantTR8SAudioProcessorEditor::applyLanguage() {
     for (auto& b : variationBtns)
         b.setTooltip(tr("Pattern variation A to H", "Varia\303\247\303\243o A a H do padr\303\243o"));
     fillInBtn.setTooltip(tr("Play the fill-in pattern", "Tocar o fill-in"));
-    editAccentBtn.setTooltip(tr("Edit the accent track instead of the selected instrument",
-                                "Editar a pista de acentos em vez do instrumento selecionado"));
+    editAccentBtn.setTooltip(tr("Accent STEP: edit the accent track instead of the selected instrument",
+                                "Acento STEP: editar a pista de acentos em vez do instrumento selecionado"));
     clearVarBtn.setTooltip(tr("Clear the current variation", "Limpar a varia\303\247\303\243o atual"));
 
     lcdDisplay.applyLanguage();
@@ -502,6 +524,11 @@ void ReplicantTR8SAudioProcessorEditor::filesDropped(const juce::StringArray& fi
 
 bool ReplicantTR8SAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
     // Atalhos: espaco = iniciar/parar; setas esquerda/direita = padrao; cima/baixo = kit
+    if (key == juce::KeyPress::F11Key) { toggleFullscreen(); return true; }
+    if (key == juce::KeyPress::escapeKey && (enlargedByUs || juce::Desktop::getInstance().getKioskModeComponent() != nullptr)) {
+        toggleFullscreen();
+        return true;
+    }
     if (key == juce::KeyPress::spaceKey) {
         auto& eng = audioProcessor.getEngine();
         eng.setPlaying(!eng.isPlaying());
@@ -549,8 +576,9 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
         strip.sampleBtn.setColour(juce::TextButton::buttonColourId, hasSmp ? juce::Colour(0xffffaa1a) : juce::Colour(0xff1c2128));
         strip.sampleBtn.setColour(juce::TextButton::textColourOffId, hasSmp ? juce::Colours::black : juce::Colour(0xffb4bec9));
 
-        strip.instPadBtn.setColour(juce::TextButton::buttonColourId, selected ? chCol : chCol.withAlpha(0.24f));
-        strip.instPadBtn.setColour(juce::TextButton::textColourOffId, selected ? juce::Colours::black : juce::Colours::white);
+        strip.instPadBtn.setColour(juce::TextButton::buttonColourId,
+                                   selected ? chCol : juce::Colour(0xff151a20).interpolatedWith(chCol, 0.14f));
+        strip.instPadBtn.setColour(juce::TextButton::textColourOffId, selected ? juce::Colours::black : chCol.brighter(0.2f));
     }
 
     for (int v = 0; v < 8; ++v) {
@@ -564,8 +592,8 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
     }
 
     bool scOn = eng.getMasterBus().isScatterActive();
-    scatterOnBtn.setColour(juce::TextButton::buttonColourId, scOn ? juce::Colour(0xffff2b55) : juce::Colour(0xff241820));
-    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colours::white : juce::Colour(0xffff9ab0));
+    scatterOnBtn.setColour(juce::TextButton::buttonColourId, scOn ? juce::Colour(0xfff2f5fa) : juce::Colour(0xff8f959c));
+    scatterOnBtn.setColour(juce::TextButton::textColourOffId, scOn ? juce::Colour(0xffd01f45) : juce::Colour(0xff2a2f36));
 
     for (int i = 0; i < 8; ++i) {
         bool selType = (eng.getMasterBus().getScatterType() == (i + 1));
@@ -592,7 +620,10 @@ void ReplicantTR8SAudioProcessorEditor::timerCallback() {
 
     // Memoriza o tamanho da janela depois de o utilizador parar de a redimensionar
     if (sizeDirty && (juce::Time::getMillisecondCounter() - lastResizeMs) > 800u) {
-        ReplicantTR8S::UiSettings::set("uiWidth", juce::String(getWidth()));
+        if (!enlargedByUs) {
+            ReplicantTR8S::UiSettings::set("uiW2", juce::String(getWidth()));
+            ReplicantTR8S::UiSettings::set("uiH2", juce::String(getHeight()));
+        }
         sizeDirty = false;
     }
 
@@ -619,10 +650,68 @@ void ReplicantTR8SAudioProcessorEditor::contentMouseDown(const juce::MouseEvent&
     }
 }
 
+namespace {
+// Geometria partilhada entre a disposicao dos componentes e o desenho do painel.
+struct Geo {
+    int W = 1600;
+    int x0 = 290;            // inicio da zona dos canais
+    int rcW = 350;           // largura da coluna da direita
+    int rcX = 0;             // inicio da coluna da direita
+    int areaW = 0;           // largura da zona dos 11 canais
+
+    explicit Geo(int logicalW) : W(logicalW) {
+        rcX = W - 20 - rcW;
+        areaW = rcX - 15 - x0;
+    }
+    int stripX(int ch) const { return x0 + (ch * areaW) / 11; }
+    int stripW(int ch) const { return stripX(ch + 1) - stripX(ch); }
+    int padW() const { return (W - 20 - x0) / 16; }
+};
+
+constexpr int kStripTop = 194;
+constexpr int kStripBottom = 728;
+} // namespace
+
+void ReplicantTR8SAudioProcessorEditor::toggleFullscreen() {
+    auto* top = getTopLevelComponent();
+    auto& desktop = juce::Desktop::getInstance();
+
+    // Aplicacao autonoma: ecra inteiro verdadeiro (modo quiosque)
+    if (dynamic_cast<juce::ResizableWindow*>(top) != nullptr) {
+        desktop.setKioskModeComponent(desktop.getKioskModeComponent() == top ? nullptr : top, false);
+        return;
+    }
+
+    // Plugin dentro de um anfitri\303\243o: a janela e do anfitri\303\243o, por isso ampliamos o editor
+    // ate ao tamanho util do ecra e o anfitri\303\243o acompanha (a maioria o faz).
+    if (!enlargedByUs) {
+        restoreSize = juce::Rectangle<int>(0, 0, getWidth(), getHeight());
+        const auto* d = desktop.getDisplays().getDisplayForRect(getScreenBounds());
+        if (d == nullptr)
+            d = desktop.getDisplays().getPrimaryDisplay();
+        if (d != nullptr) {
+            enlargedByUs = true;
+            setSize(d->userArea.getWidth() - 24, d->userArea.getHeight() - 110);
+        }
+    } else {
+        enlargedByUs = false;
+        setSize(restoreSize.getWidth(), restoreSize.getHeight());
+    }
+}
+
 void ReplicantTR8SAudioProcessorEditor::resized() {
-    const float scale = static_cast<float>(getWidth()) / static_cast<float>(kBaseW);
-    content.setTransform(juce::AffineTransform::scale(scale));
-    content.setBounds(0, 0, kBaseW, kBaseH);
+    const int w = juce::jmax(1, getWidth());
+    const int h = juce::jmax(1, getHeight());
+
+    // Escala que faz caber o desenho; a largura logica absorve a diferenca de formato do ecra
+    const double scale = juce::jmin(static_cast<double>(w) / kMinLogicalW, static_cast<double>(h) / kBaseH);
+    logicalW = juce::jlimit(kMinLogicalW, kMaxLogicalW, juce::roundToInt(w / scale));
+
+    const double offX = (w - logicalW * scale) * 0.5;
+    const double offY = (h - kBaseH * scale) * 0.5;
+    content.setTransform(juce::AffineTransform::scale(static_cast<float>(scale))
+                             .translated(static_cast<float>(offX), static_cast<float>(offY)));
+    content.setBounds(0, 0, logicalW, kBaseH);
     layoutContent();
 
     sizeDirty = true;
@@ -630,331 +719,408 @@ void ReplicantTR8SAudioProcessorEditor::resized() {
 }
 
 void ReplicantTR8SAudioProcessorEditor::layoutContent() {
-    // 1. Top-Left LCD Display Module
-    lcdDisplay.setBounds(18, 34, 560, 168);
+    const Geo geo(logicalW);
+    const int x0 = geo.x0;
 
-    // 2. Top-Center Tempo + Scatter + Accent Section (x = 588..895)
-    ledTempoRect = juce::Rectangle<float>(598.0f, 40.0f, 114.0f, 42.0f);
-    tempoKnob.setBounds(718, 34, 54, 54);
-    shuffleKnob.setBounds(776, 34, 54, 54);
-    accentKnob.setBounds(834, 34, 54, 54);
+    // Barra superior
+    headerFirmwareBtn.setBounds(300, 10, 176, 22);
+    donateCoffeeBtn.setBounds(482, 10, 134, 22);
+    langBtn.setBounds(geo.W - 20 - 100, 10, 100, 22);
+    fullBtn.setBounds(geo.W - 20 - 100 - 6 - 110, 10, 110, 22);
 
-    // Scatter controls row (y = 104..196)
-    scatterOnBtn.setBounds(598, 108, 102, 34);
-    scatterDepthKnob.setBounds(706, 98, 52, 52);
-
-    int scX = 598;
-    int scY = 152;
-    for (int i = 0; i < 8; ++i) {
-        scatterTypeBtns[static_cast<size_t>(i)].setBounds(scX + i * 36, scY, 34, 24);
-    }
-
-    // 3. Top-Right Master FX & Bus Section (x = 905..1262)
-    masterFilterKnob.setBounds(916, 42, 64, 64);
-    masterDriveKnob.setBounds(986, 42, 64, 64);
-    reverbKnob.setBounds(1056, 42, 64, 64);
-    delayKnob.setBounds(1126, 42, 64, 64);
-    masterVolKnob.setBounds(1196, 42, 60, 64);
-
-    // 4. Middle Section: 11 Hardware Channel Strips (x = 18..1262, y = 212..588)
-    int startX = 18;
-    int totalW = 1244;
-    int stripW = totalW / TR8SFirmware::NUM_CHANNELS; // 113 px each
-
-    for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
-        int sx = startX + ch * stripW;
-        auto& strip = channelStrips[static_cast<size_t>(ch)];
-        strip.stripBounds = juce::Rectangle<int>(sx, 212, stripW - 4, 374);
-
-        int cx = sx + (stripW - 4) / 2;
-        strip.tuneKnob.setBounds(cx - 22, 230, 44, 44);
-        strip.decayKnob.setBounds(cx - 22, 283, 44, 44);
-
-        // Per-channel REVERB and DELAY controls positioned between DECAY and CTRL
-        strip.reverbKnob.setBounds(sx + 9, 336, 40, 40);
-        strip.delayKnob.setBounds(sx + 58, 336, 40, 40);
-
-        strip.ctrlKnob.setBounds(cx - 22, 388, 44, 44);
-
-        // Left column inside strip: MUTE, SOLO, SMP buttons
-        int btnX = sx + 8;
-        strip.muteBtn.setBounds(btnX, 445, 36, 23);
-        strip.soloBtn.setBounds(btnX, 472, 36, 23);
-        strip.sampleBtn.setBounds(btnX, 499, 36, 23);
-
-        // Fader (max 150); o medidor de nivel e desenhado a direita (x = sx + 94)
-        strip.levelFader.setBounds(sx + 50, 442, 44, 84);
-
-        // Bottom of strip: Instrument Select & Trigger Pad
-        strip.instPadBtn.setBounds(sx + 8, 540, stripW - 20, 38);
-    }
-
-    // 5. Bottom Section: Transport, Variations A..H, and 16 TR-REC RGB Step Pads (y = 594..750)
-    startStopBtn.setBounds(18, 600, 134, 36);
-
-    int varStartX = 166;
+    // Coluna da esquerda: volume e drive, limpar e fill-in, variacoes A a H
+    masterVolKnob.setBounds(53, 76, 64, 64);
+    masterDriveKnob.setBounds(173, 76, 64, 64);
+    clearVarBtn.setBounds(30, 158, 104, 36);
+    fillInBtn.setBounds(146, 158, 104, 36);
     for (int v = 0; v < 8; ++v) {
-        variationBtns[static_cast<size_t>(v)].setBounds(varStartX + v * 46, 600, 42, 36);
+        const int col = v % 4;
+        const int row = v / 4;
+        variationBtns[static_cast<size_t>(v)].setBounds(28 + col * 60, 572 + row * 62, 52, 52);
     }
 
-    fillInBtn.setBounds(546, 600, 92, 36);
-    editAccentBtn.setBounds(648, 600, 112, 36);
-    clearVarBtn.setBounds(770, 600, 78, 36);
+    // Faixa superior de seccoes: ACCENT, REVERB, DELAY, MASTER FX, SCATTER
+    accentKnob.setBounds(x0 + 18, 80, 56, 56);
+    editAccentBtn.setBounds(x0 + 96, 92, 62, 32);
+    reverbKnob.setBounds(x0 + 170 + 17, 80, 56, 56);
+    delayKnob.setBounds(x0 + 260 + 17, 80, 56, 56);
+    masterFilterKnob.setBounds(x0 + 350 + 17, 80, 56, 56);
 
-    // 16 RGB Step Sequencer Pads across bottom (y = 648..744)
-    int padStartX = 18;
-    int padStepW = 1244 / 16; // 77 px each
-    for (int s = 0; s < 16; ++s) {
-        stepPadRects[static_cast<size_t>(s)] = juce::Rectangle<int>(padStartX + s * padStepW, 648, padStepW - 6, 94);
+    const int scX = x0 + 440;
+    const int scW = geo.areaW - 440;
+    scatterDepthKnob.setBounds(scX + 24, 76, 56, 56);
+    const int typeGap = 5;
+    const int typeW = (scW - 28 - typeGap * 7) / 8;
+    for (int i = 0; i < 8; ++i)
+        scatterTypeBtns[static_cast<size_t>(i)].setBounds(scX + 14 + i * (typeW + typeGap), 152, typeW, 30);
+
+    // Canais
+    for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
+        const int sx = geo.stripX(ch);
+        const int sw = geo.stripW(ch);
+        const int cx = sx + sw / 2;
+        auto& strip = channelStrips[static_cast<size_t>(ch)];
+        strip.stripBounds = juce::Rectangle<int>(sx, kStripTop, sw, kStripBottom - kStripTop);
+
+        strip.tuneKnob.setBounds(cx - 26, 220, 52, 52);
+        strip.decayKnob.setBounds(cx - 26, 292, 52, 52);
+        strip.ctrlKnob.setBounds(cx - 26, 364, 52, 52);
+
+        strip.reverbKnob.setBounds(cx - 40, 436, 36, 36);
+        strip.delayKnob.setBounds(cx + 4, 436, 36, 36);
+
+        strip.levelFader.setBounds(cx - 24, 500, 36, 140);
+
+        strip.muteBtn.setBounds(cx - 38, 646, 22, 20);
+        strip.soloBtn.setBounds(cx - 14, 646, 22, 20);
+        strip.sampleBtn.setBounds(cx + 10, 646, 30, 20);
+
+        strip.instPadBtn.setBounds(sx + 8, 688, sw - 16, 34);
     }
 
-    headerFirmwareBtn.setBounds(594, 12, 166, 19);
-    donateCoffeeBtn.setBounds(766, 12, 130, 19);
-    langBtn.setBounds(1172, 10, 90, 22);
+    // Coluna da direita: LCD, tempo, shuffle e pad de scatter
+    lcdDisplay.setBounds(geo.rcX, 42, geo.rcW, 386);
+
+    ledTempoRect = juce::Rectangle<float>(static_cast<float>(geo.rcX + 12), 444.0f, 132.0f, 50.0f);
+    tempoKnob.setBounds(geo.rcX + 24, 524, 120, 120);
+    shuffleKnob.setBounds(geo.rcX + 236, 500, 64, 64);
+    scatterOnBtn.setBounds(geo.rcX + 236, 640, 92, 82);
+
+    // Rodape: start/stop e passos
+    startStopBtn.setBounds(52, 800, 166, 84);
+    const int padW = geo.padW();
+    for (int s = 0; s < 16; ++s)
+        stepPadRects[static_cast<size_t>(s)] = juce::Rectangle<int>(x0 + s * padW, 792, padW - 8, 96);
+
     firmwareOverlay.setBounds(content.getLocalBounds());
 }
 
 void ReplicantTR8SAudioProcessorEditor::paint(juce::Graphics& g) {
-    // Fundo visivel apenas se a janela for temporariamente diferente da proporcao do desenho
-    g.fillAll(juce::Colour(0xff101317));
+    // Fundo da janela (visivel apenas nas margens quando o formato nao coincide com o desenho)
+    g.fillAll(juce::Colour(0xff0d0f12));
 }
 
 void ReplicantTR8SAudioProcessorEditor::paintContent(juce::Graphics& g) {
-    // 1. Brushed Anodized Black Aluminum Chassis Background
-    juce::ColourGradient bgGrad(juce::Colour(0xff1c2026), 0.0f, 0.0f,
-                                juce::Colour(0xff101317), 0.0f, static_cast<float>(kBaseH), false);
+    const Geo geo(logicalW);
+    const int W = geo.W;
+    const int x0 = geo.x0;
+    const auto& eng = audioProcessor.getEngine();
+
+    const juce::Colour labelCol(0xffd3dae2);
+    const juce::Colour lineCol(0xff8a929c);
+
+    // 1. Chassis preto brilhante com aresta
+    juce::ColourGradient bgGrad(juce::Colour(0xff1b1d21), 0.0f, 0.0f,
+                                juce::Colour(0xff0c0d0f), 0.0f, static_cast<float>(kBaseH), false);
     g.setGradientFill(bgGrad);
     g.fillAll();
+    g.setColour(juce::Colour(0xff2f343b));
+    g.drawRoundedRectangle(3.0f, 3.0f, static_cast<float>(W) - 6.0f, static_cast<float>(kBaseH) - 6.0f, 10.0f, 2.0f);
 
-    // Brushed metal horizontal micro-lines
-    g.setColour(juce::Colours::white.withAlpha(0.015f));
-    for (int y = 0; y < kBaseH; y += 2) {
-        g.drawHorizontalLine(y, 0.0f, static_cast<float>(kBaseW));
-    }
-
-    // 2. Top Green Trim Line & Header
-    g.setColour(juce::Colour(0xff00e65b));
-    g.fillRect(18, 8, 1244, 3);
-
+    // 2. Barra superior: titulo e subtitulo
     g.setFont(juce::Font(juce::FontOptions(19.0f, juce::Font::bold)));
     g.setColour(juce::Colours::white);
-    g.drawText("REPLICANT  //  TR-8S", 18, 12, 220, 22, juce::Justification::centredLeft, false);
-
+    g.drawText("REPLICANT  //  TR-8S", 20, 9, 270, 24, juce::Justification::centredLeft, false);
     g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
     g.setColour(juce::Colour(0xff00e65b));
-    g.drawText("RHYTHM PERFORMER  |  ACB + FM + SAMPLES",
-               240, 13, 346, 18, juce::Justification::centredLeft, true);
+    g.drawText("RHYTHM PERFORMER  |  ACB + FM + SAMPLES", 630, 10, W - 630 - 250, 22, juce::Justification::centredLeft, true);
+    g.setColour(juce::Colour(0xff00e65b));
+    g.fillRect(20, 37, W - 40, 2);
 
-    // 3. Top-Center Tempo + Scatter Panel Box
-    juce::Rectangle<float> centerBox(588.0f, 34.0f, 308.0f, 168.0f);
-    g.setColour(juce::Colour(0xff14181e));
-    g.fillRoundedRectangle(centerBox, 5.0f);
-    g.setColour(juce::Colour(0xff2b3440));
-    g.drawRoundedRectangle(centerBox, 5.0f, 1.2f);
+    // 3. Etiquetas da faixa superior
+    g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+    g.setColour(labelCol);
+    g.drawText("VOLUME", 33, 52, 104, 18, juce::Justification::centred, false);
+    g.drawText("DRIVE", 153, 52, 104, 18, juce::Justification::centred, false);
 
-    ReplicantTR8S::TR8SLookAndFeel::drawSevenSegmentNumber(
-        g, ledTempoRect, audioProcessor.getEngine().getTempoBpm(), juce::Colour(0xffff2438));
+    auto sectionTitle = [&](const juce::String& t, int x, int w) {
+        g.setColour(labelCol);
+        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+        g.drawText(t, x, 50, w, 20, juce::Justification::centred, false);
+    };
+    sectionTitle("ACCENT", x0, 170);
+    sectionTitle("REVERB", x0 + 170, 90);
+    sectionTitle("DELAY", x0 + 260, 90);
+    sectionTitle("MASTER FX", x0 + 350, 90);
+    sectionTitle("SCATTER", x0 + 440, geo.areaW - 440);
 
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xffc4cedb));
-    g.drawText("TEMPO BPM", 598, 83, 114, 14, juce::Justification::centred, false);
-    g.drawText("FINE", 718, 86, 54, 14, juce::Justification::centred, false);
-    g.drawText("SHUFFLE", 776, 86, 54, 14, juce::Justification::centred, false);
-    g.drawText("ACCENT", 834, 86, 54, 14, juce::Justification::centred, false);
-    g.drawText("DEPTH", 760, 118, 54, 14, juce::Justification::centredLeft, false);
-    g.drawText("SCATTER MODE (1-8)", 598, 180, 288, 16, juce::Justification::centred, false);
+    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xffa9b3be));
+    g.drawText("LEVEL", x0 + 18, 138, 56, 14, juce::Justification::centred, false);
+    g.drawText("LEVEL", x0 + 187, 138, 56, 14, juce::Justification::centred, false);
+    g.drawText("LEVEL", x0 + 277, 138, 56, 14, juce::Justification::centred, false);
+    g.drawText("LPF / HPF", x0 + 357, 138, 76, 14, juce::Justification::centred, false);
+    g.drawText("DEPTH", x0 + 440 + 24, 134, 56, 14, juce::Justification::centred, false);
+    g.drawText(tr("TYPE 1 TO 8", "TIPO 1 A 8"), x0 + 440 + 100, 134, geo.areaW - 440 - 110, 14, juce::Justification::centredLeft, false);
 
-    // 4. Top-Right Master FX & Reverb/Delay Panel Box
-    juce::Rectangle<float> masterBox(905.0f, 34.0f, 357.0f, 168.0f);
-    g.setColour(juce::Colour(0xff14181e));
-    g.fillRoundedRectangle(masterBox, 5.0f);
-    g.setColour(juce::Colour(0xff2b3440));
-    g.drawRoundedRectangle(masterBox, 5.0f, 1.2f);
+    // Separadores verticais da faixa superior
+    g.setColour(lineCol.withAlpha(0.7f));
+    for (int off : { -3, 170, 260, 350, 440, geo.areaW + 3 })
+        g.drawVerticalLine(x0 + off, 70.0f, 190.0f);
 
-    g.setColour(juce::Colour(0xff00e5ff));
+    // 4. Painel de informacao (coluna da esquerda)
+    {
+        juce::Rectangle<float> info(20.0f, 214.0f, 250.0f, 176.0f);
+        g.setColour(juce::Colour(0xff111418));
+        g.fillRoundedRectangle(info, 6.0f);
+        g.setColour(juce::Colour(0xff2b3138));
+        g.drawRoundedRectangle(info, 6.0f, 1.2f);
+
+        const int sel = eng.getSelectedChannel();
+        const juce::Colour selCol = ReplicantTR8S::TR8SLookAndFeel::getChannelColour(sel);
+
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff8f99a4));
+        g.drawText(editingAccentTrack ? tr("TR-REC TARGET", "TR-REC ALVO") : tr("TR-REC TARGET", "TR-REC ALVO"),
+                   34, 222, 220, 16, juce::Justification::centredLeft, false);
+
+        g.setFont(juce::Font(juce::FontOptions(40.0f, juce::Font::bold)));
+        g.setColour(editingAccentTrack ? juce::Colour(0xffff3b5c) : selCol);
+        g.drawText(editingAccentTrack ? "ACC" : juce::String(TR8SFirmware::CHANNEL_NAMES[sel]),
+                   34, 238, 220, 48, juce::Justification::centredLeft, false);
+
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+        g.setColour(juce::Colours::white);
+        g.drawText(editingAccentTrack ? tr("ACCENT TRACK", "PISTA DE ACENTOS")
+                                      : juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[sel]).toUpperCase(),
+                   34, 288, 220, 18, juce::Justification::centredLeft, true);
+
+        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::plain)));
+        g.setColour(juce::Colour(0xffa9b3be));
+        g.drawText(tr("Variation ", "Varia\303\247\303\243o ") + juce::String::charToString(static_cast<juce::juce_wchar>('A' + eng.getCurrentVariation())),
+                   34, 312, 220, 16, juce::Justification::centredLeft, false);
+        g.drawText(tr("Step ", "Passo ") + juce::String(eng.getCurrentStep() + 1) + " / 16"
+                   + (eng.isPlaying() ? tr("   RUNNING", "   EM REPRODU\303\207\303\203O") : tr("   STOPPED", "   PARADO")),
+                   34, 330, 220, 16, juce::Justification::centredLeft, true);
+        g.drawText(eng.isFirmwareLoaded() ? tr("Firmware v3.00 loaded", "Firmware v3.00 carregado")
+                                          : tr("Firmware not loaded", "Firmware n\303\243o carregado"),
+                   34, 348, 220, 16, juce::Justification::centredLeft, true);
+        g.drawText(tr("Tempo ", "Andamento ") + juce::String(eng.getTempoBpm(), 1) + " BPM",
+                   34, 366, 220, 16, juce::Justification::centredLeft, false);
+    }
+
+    // Painel de ajuda
+    {
+        juce::Rectangle<float> help(20.0f, 404.0f, 250.0f, 132.0f);
+        g.setColour(juce::Colour(0xff111418));
+        g.fillRoundedRectangle(help, 6.0f);
+        g.setColour(juce::Colour(0xff2b3138));
+        g.drawRoundedRectangle(help, 6.0f, 1.2f);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff00e5ff));
+        g.drawText(tr("TIPS", "DICAS"), 34, 410, 220, 16, juce::Justification::centredLeft, false);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::plain)));
+        g.setColour(juce::Colour(0xffb9c4cf));
+        g.drawFittedText(tr("Drop a WAV/AIFF/FLAC/MP3 on a channel or on the LCD.\n"
+                            "Steps: click = on/off, right-click or Shift = flam, Alt = weak.\n"
+                            "Keys: Space = start/stop, arrows = pattern and kit, F11 = full screen.",
+                            "Largue um WAV/AIFF/FLAC/MP3 num canal ou no LCD.\n"
+                            "Passos: clique = ligar/desligar, bot\303\243o direito ou Shift = flam, Alt = fraco.\n"
+                            "Teclas: espa\303\247o = iniciar/parar, setas = padr\303\243o e kit, F11 = ecr\303\243 inteiro."),
+                         juce::Rectangle<int>(32, 430, 226, 102), juce::Justification::topLeft, 6, 1.0f);
+    }
+
     g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    g.drawText("MASTER FX  |  REVERB  |  DELAY  |  BUS", 916, 14, 250, 16, juce::Justification::centredLeft, false);
+    g.setColour(labelCol);
+    g.drawText(tr("VARIATION", "VARIA\303\207\303\203O"), 28, 548, 232, 18, juce::Justification::centred, false);
 
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xffd2dbe6));
-    g.drawText("LPF/HPF", 916, 108, 64, 14, juce::Justification::centred, false);
-    g.drawText("DRIVE", 986, 108, 64, 14, juce::Justification::centred, false);
-    g.drawText("REVERB", 1056, 108, 64, 14, juce::Justification::centred, false);
-    g.drawText("DELAY", 1126, 108, 64, 14, juce::Justification::centred, false);
-    g.drawText("MASTER", 1196, 108, 60, 14, juce::Justification::centred, false);
+    // 5. Faixa dos canais: etiquetas, separadores de grupo e desenho de cada coluna
+    g.setColour(lineCol.withAlpha(0.7f));
+    for (int ch : { 0, 2, 5, 7, 9, 11 })
+        g.drawVerticalLine(geo.stripX(ch) - 1 + (ch == 0 ? 0 : 0), 196.0f, 728.0f);
 
-    // Mini status legend inside Master box
-    g.setColour(juce::Colour(0xff0d1217));
-    g.fillRoundedRectangle(918.0f, 130.0f, 332.0f, 62.0f, 4.0f);
-    g.setColour(juce::Colour(0xff243240));
-    g.drawRoundedRectangle(918.0f, 130.0f, 332.0f, 62.0f, 4.0f, 1.0f);
-
-    g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::plain)));
-    g.setColour(juce::Colour(0xff9ff9ff));
-    g.drawText(tr("> Drop a WAV/AIFF/FLAC/MP3 on a channel or on the LCD",
-                  "> Largue um WAV/AIFF/FLAC/MP3 num canal ou no LCD"),
-               926, 135, 318, 17, juce::Justification::centredLeft, true);
-    g.drawText(tr("> Per-channel REVERB and DELAY, fader up to 150",
-                  "> REVERB e DELAY por canal, fader at\303\251 150"),
-               926, 153, 318, 17, juce::Justification::centredLeft, true);
-    g.drawText(tr("> Steps: click = on/off, right-click or Shift = flam",
-                  "> Passos: clique = ligar/desligar, bot\303\243o direito ou Shift = flam"),
-               926, 171, 318, 17, juce::Justification::centredLeft, true);
-
-    // 5. Draw 11 Channel Strips Framing & Labels
-    const auto& eng = audioProcessor.getEngine();
     for (int ch = 0; ch < TR8SFirmware::NUM_CHANNELS; ++ch) {
-        const auto& strip = channelStrips[static_cast<size_t>(ch)];
-        auto sb = strip.stripBounds.toFloat();
-        bool isSel = (eng.getSelectedChannel() == ch);
-        bool muted = eng.isChannelMuted(ch);
-        juce::Colour chCol = ReplicantTR8S::TR8SLookAndFeel::getChannelColour(ch);
-
-        g.setColour(isSel ? juce::Colour(0xff1b232c) : juce::Colour(0xff14181e));
-        g.fillRoundedRectangle(sb, 4.5f);
-
-        g.setColour(isSel ? chCol : juce::Colour(0xff28303a));
-        g.drawRoundedRectangle(sb, 4.5f, isSel ? 1.8f : 1.0f);
-
-        // Top channel color banner (cinzento quando o canal esta silenciado)
-        g.setColour(muted ? juce::Colour(0xff59616b) : chCol.withAlpha(0.85f));
-        g.fillRoundedRectangle(sb.getX() + 4.0f, sb.getY() + 4.0f, sb.getWidth() - 8.0f, 16.0f, 2.5f);
-
+        const int sx = geo.stripX(ch);
+        const int sw = geo.stripW(ch);
+        const int cx = sx + sw / 2;
+        const bool isSel = (eng.getSelectedChannel() == ch);
+        const bool muted = eng.isChannelMuted(ch);
+        const juce::Colour chCol = ReplicantTR8S::TR8SLookAndFeel::getChannelColour(ch);
         const auto& voice = eng.getVoice(ch);
-        int chLevel150 = juce::jlimit(0, ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL,
-                                      static_cast<int>(std::round(voice.getLevel() * static_cast<float>(ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL))));
 
-        g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-        g.setColour(muted ? juce::Colour(0xffe6ebf0) : juce::Colours::black);
-        g.drawText(TR8SFirmware::CHANNEL_NAMES[ch],
-                   static_cast<int>(sb.getX() + 8), static_cast<int>(sb.getY() + 4),
-                   30, 16, juce::Justification::centredLeft, false);
+        if (isSel) {
+            g.setColour(chCol.withAlpha(0.07f));
+            g.fillRoundedRectangle(static_cast<float>(sx + 2), static_cast<float>(kStripTop), static_cast<float>(sw - 4),
+                                   static_cast<float>(kStripBottom - kStripTop), 5.0f);
+            g.setColour(chCol.withAlpha(0.9f));
+            g.drawRoundedRectangle(static_cast<float>(sx + 2), static_cast<float>(kStripTop), static_cast<float>(sw - 4),
+                                   static_cast<float>(kStripBottom - kStripTop), 5.0f, 1.6f);
+        }
 
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.setColour(muted ? juce::Colour(0xffe6ebf0) : juce::Colours::black.withAlpha(0.85f));
-        g.drawText(muted ? tr("MUTE", "MUDO") : ("LVL " + juce::String(chLevel150)),
-                   static_cast<int>(sb.getX() + 34), static_cast<int>(sb.getY() + 4),
-                   52, 16, juce::Justification::centred, false);
+        // Capsula com o nome do instrumento, com marca de atividade na cor do canal
+        juce::Rectangle<float> cap(static_cast<float>(sx + 6), 198.0f, static_cast<float>(sw - 12), 17.0f);
+        g.setColour(muted ? juce::Colour(0xff6a717a) : juce::Colour(0xffd9dee4));
+        g.fillRoundedRectangle(cap, 3.0f);
+        const float peak = voice.getRecentPeak();
+        g.setColour(peak > 0.05f ? chCol.brighter(0.4f) : chCol.withAlpha(0.8f));
+        g.fillRoundedRectangle(cap.getX(), cap.getY(), 5.0f, cap.getHeight(), 2.0f);
+        g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+        g.setColour(muted ? juce::Colour(0xffe9edf1) : juce::Colour(0xff15181c));
+        g.drawFittedText(muted ? tr("MUTE", "MUDO") : juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[ch]).toUpperCase(),
+                         cap.withTrimmedLeft(7.0f).toNearestInt(), juce::Justification::centred, 1, 0.75f);
 
-        // Activity peak LED on channel header
-        float peak = voice.getRecentPeak();
-        juce::Rectangle<float> ledDot(sb.getRight() - 16.0f, sb.getY() + 7.0f, 9.0f, 9.0f);
-        g.setColour(peak > 0.05f ? juce::Colours::white.interpolatedWith(chCol, 0.3f) : juce::Colour(0xff222830));
-        g.fillEllipse(ledDot);
+        // Legendas dos potenciometros
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffd0d7df));
+        g.drawText("TUNE", sx, 272, sw, 14, juce::Justification::centred, false);
+        g.drawText("DECAY", sx, 344, sw, 14, juce::Justification::centred, false);
+        g.drawText("CTRL", sx, 416, sw, 14, juce::Justification::centred, false);
 
-        // Knob labels inside strip (TUNE -> DECAY -> REVERB / DELAY -> CTRL)
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.setColour(juce::Colour(0xffb4becb));
-        g.drawText("TUNE", static_cast<int>(sb.getX()), 273, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
-        g.drawText("DECAY", static_cast<int>(sb.getX()), 326, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
-
+        g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
         g.setColour(juce::Colour(0xff8ff0ff));
-        g.drawText("REVERB", static_cast<int>(sb.getX() + 2), 376, 54, 12, juce::Justification::centred, false);
+        g.drawText("REV", cx - 42, 472, 40, 12, juce::Justification::centred, false);
         g.setColour(juce::Colour(0xff7affc4));
-        g.drawText("DELAY", static_cast<int>(sb.getX() + 53), 376, 54, 12, juce::Justification::centred, false);
+        g.drawText("DLY", cx + 2, 472, 40, 12, juce::Justification::centred, false);
 
-        g.setColour(juce::Colour(0xffb4becb));
-        g.drawText("CTRL", static_cast<int>(sb.getX()), 431, static_cast<int>(sb.getWidth()), 12, juce::Justification::centred, false);
+        // Valor numerico do nivel e medidor de pico junto ao fader
+        const int chLevel150 = juce::jlimit(0, ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL,
+                                            static_cast<int>(std::round(voice.getLevel() * static_cast<float>(ReplicantTR8S::ACBDrumVoice::MAX_MIXER_LEVEL))));
+        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffe6ebf0));
+        g.drawText(juce::String(chLevel150), cx - 24, 486, 36, 13, juce::Justification::centred, false);
+        drawLevelMeter(g, juce::Rectangle<float>(static_cast<float>(cx + 16), 510.0f, 7.0f, 120.0f), muted ? 0.0f : peak);
 
-        // Medidor de nivel (pico recente) a direita do fader
-        drawLevelMeter(g, juce::Rectangle<float>(sb.getX() + 93.0f, 450.0f, 7.0f, 68.0f), peak);
-
-        // Tone/Sample short label above trigger pad
-        juce::String shortTone = voice.hasCustomSample()
+        // Tone ou amostra por cima do botao do instrumento
+        const juce::String shortTone = voice.hasCustomSample()
             ? ("[U] " + voice.getCustomSampleName())
             : juce::String(TR8SFirmware::FACTORY_TONES[voice.getToneId()].name);
         g.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::plain)));
         g.setColour(voice.hasCustomSample() ? juce::Colour(0xffffc842) : juce::Colour(0xff9ce2f6));
-        g.drawText(shortTone, static_cast<int>(sb.getX() + 4), 525, static_cast<int>(sb.getWidth() - 8), 14, juce::Justification::centred, true);
+        g.drawText(shortTone, sx + 4, 668, sw - 8, 14, juce::Justification::centred, true);
     }
 
-    // 6. Sequencer Mode Status Banner (right side of Variation row)
-    g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-    g.setColour(juce::Colour(0xff8ffaff));
-    int selCh = eng.getSelectedChannel();
-    juce::String seqHeader = editingAccentTrack
-        ? tr("TR-REC TARGET: [ACCENT TRACK]  |  16-STEP SEQUENCER", "TR-REC ALVO: [PISTA DE ACENTOS]  |  SEQUENCIADOR DE 16 PASSOS")
-        : (tr("TR-REC TARGET: [", "TR-REC ALVO: [") + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + " - "
-            + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]) + "]  |  VAR ["
-            + juce::String::charToString(static_cast<juce::juce_wchar>('A' + eng.getCurrentVariation())) + "]");
-    g.drawText(seqHeader, 860, 600, 402, 36, juce::Justification::centredRight, true);
+    // 6. Coluna da direita: tempo com anel verde, shuffle e legenda do scatter
+    {
+        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+        g.setColour(labelCol);
+        g.drawText("TEMPO", geo.rcX + 12, 498, 132, 18, juce::Justification::centred, false);
+        g.drawText("SHUFFLE", geo.rcX + 226, 478, 84, 18, juce::Justification::centred, false);
 
-    // 7. Draw 16 RGB TR-REC Step Sequencer Pads (1..16)
-    int curVar = eng.getCurrentVariation();
-    int curPlayStep = eng.getCurrentStep();
-    bool isRunning = eng.isPlaying();
-    int targetTrack = editingAccentTrack ? TR8SFirmware::NUM_CHANNELS : selCh;
+        ReplicantTR8S::TR8SLookAndFeel::drawSevenSegmentNumber(
+            g, ledTempoRect, eng.getTempoBpm(), juce::Colour(0xffff2438));
+
+        const auto tb = tempoKnob.getBounds().toFloat();
+        const float ringR = tb.getWidth() * 0.5f + 8.0f;
+        const auto c = tb.getCentre();
+        const bool running = eng.isPlaying();
+        g.setColour(juce::Colour(0xff22ff88).withAlpha(running ? 0.30f : 0.16f));
+        g.drawEllipse(c.x - ringR - 2.0f, c.y - ringR - 2.0f, (ringR + 2.0f) * 2.0f, (ringR + 2.0f) * 2.0f, 9.0f);
+        g.setColour(juce::Colour(0xff22ff88).withAlpha(running ? 1.0f : 0.7f));
+        g.drawEllipse(c.x - ringR, c.y - ringR, ringR * 2.0f, ringR * 2.0f, 4.0f);
+
+        g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xffa9b3be));
+        g.drawText(tr("SCATTER PAD", "PAD DE SCATTER"), geo.rcX + 226, 724, 112, 14, juce::Justification::centred, false);
+    }
+
+    // 7. Banner de alvo do sequenciador
+    {
+        const int selCh = eng.getSelectedChannel();
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+        g.setColour(juce::Colour(0xff8ffaff));
+        const juce::String seqHeader = editingAccentTrack
+            ? tr("TR-REC TARGET: [ACCENT TRACK]  |  16-STEP SEQUENCER", "TR-REC ALVO: [PISTA DE ACENTOS]  |  SEQUENCIADOR DE 16 PASSOS")
+            : (tr("TR-REC TARGET: [", "TR-REC ALVO: [") + juce::String(TR8SFirmware::CHANNEL_NAMES[selCh]) + " - "
+                + juce::String(TR8SFirmware::CHANNEL_FULL_NAMES[selCh]) + "]  |  VAR ["
+                + juce::String::charToString(static_cast<juce::juce_wchar>('A' + eng.getCurrentVariation())) + "]");
+        g.drawText(seqHeader, x0, 734, geo.areaW, 24, juce::Justification::centredLeft, true);
+    }
+
+    // 8. Passos: regua de reproducao, numeros, pads e chavetas de tempo do compasso
+    const int curVar = eng.getCurrentVariation();
+    const int curPlayStep = eng.getCurrentStep();
+    const bool isRunning = eng.isPlaying();
+    const int selCh = eng.getSelectedChannel();
+    const int targetTrack = editingAccentTrack ? TR8SFirmware::NUM_CHANNELS : selCh;
 
     static const juce::Colour kGroupColours[4] = {
-        juce::Colour(0xffff2b38), // Steps 1..4: Classic TR Red
-        juce::Colour(0xffff7e1a), // Steps 5..8: Classic TR Orange
-        juce::Colour(0xffffd41a), // Steps 9..12: Classic TR Yellow
-        juce::Colour(0xffeef4fa)  // Steps 13..16: Classic TR White
+        juce::Colour(0xffff2b38), // passos 1 a 4: vermelho
+        juce::Colour(0xffff7e1a), // passos 5 a 8: laranja
+        juce::Colour(0xffd6ee3a), // passos 9 a 12: amarelo esverdeado
+        juce::Colour(0xffc4d6ff)  // passos 13 a 16: azul claro
     };
 
-    // Regua de posicao de reproducao acima dos passos: o passo atual acende bem a verde
     for (int s = 0; s < 16; ++s) {
-        auto pr = stepPadRects[static_cast<size_t>(s)].toFloat();
+        const auto pr = stepPadRects[static_cast<size_t>(s)].toFloat();
         const bool here = isRunning && (curPlayStep == s);
-        juce::Rectangle<float> marker(pr.getX() + 8.0f, 640.0f, pr.getWidth() - 16.0f, 4.0f);
+        juce::Rectangle<float> marker(pr.getX() + 8.0f, 764.0f, pr.getWidth() - 16.0f, 5.0f);
         if (here) {
             g.setColour(juce::Colour(0xff38ff9c).withAlpha(0.35f));
             g.fillRoundedRectangle(marker.expanded(0.0f, 2.0f), 3.0f);
         }
         g.setColour(here ? juce::Colour(0xff38ff9c) : juce::Colour(0xff1d242c));
-        g.fillRoundedRectangle(marker, 2.0f);
+        g.fillRoundedRectangle(marker, 2.5f);
+
+        g.setFont(juce::Font(juce::FontOptions(14.0f, juce::Font::bold)));
+        g.setColour(here ? juce::Colour(0xff38ff9c) : labelCol);
+        g.drawText(juce::String(s + 1), static_cast<int>(pr.getX()), 770, static_cast<int>(pr.getWidth()), 20,
+                   juce::Justification::centred, false);
     }
 
     for (int s = 0; s < 16; ++s) {
         auto r = stepPadRects[static_cast<size_t>(s)].toFloat();
-        juce::Colour grpCol = kGroupColours[s / 4];
-        auto cell = eng.getStep(curVar, targetTrack, s);
-        bool stepActive = (cell.velocity > 0);
-        bool isPlayhead = isRunning && (curPlayStep == s);
-        bool hasFlam = (cell.flags & 0x0F) != 0;
+        const juce::Colour grpCol = kGroupColours[s / 4];
+        const auto cell = eng.getStep(curVar, targetTrack, s);
+        const bool stepActive = (cell.velocity > 0);
+        const bool isPlayhead = isRunning && (curPlayStep == s);
+        const bool hasFlam = (cell.flags & 0x0F) != 0;
 
-        // Halo do passo em reproducao
         if (isPlayhead) {
             g.setColour(juce::Colours::white.withAlpha(0.30f));
-            g.fillRoundedRectangle(r.expanded(3.0f, 3.0f), 7.0f);
+            g.fillRoundedRectangle(r.expanded(3.0f, 3.0f), 8.0f);
         }
 
-        // Outer pad housing
         g.setColour(juce::Colour(0xff0b0e12));
-        g.fillRoundedRectangle(r, 5.0f);
+        g.fillRoundedRectangle(r, 6.0f);
 
-        // Translucent illuminated silicone pad surface
         juce::Colour padFill = stepActive
-            ? grpCol.withAlpha(cell.velocity > 90 ? 0.95f : (cell.velocity < 65 ? 0.48f : 0.80f))
-            : grpCol.withAlpha(0.12f);
-
-        if (isPlayhead) {
+            ? grpCol.withAlpha(cell.velocity > 90 ? 0.95f : (cell.velocity < 65 ? 0.50f : 0.80f))
+            : grpCol.withAlpha(0.13f);
+        if (isPlayhead)
             padFill = padFill.interpolatedWith(juce::Colours::white, 0.55f);
-        }
 
         auto innerPad = r.reduced(3.0f, 3.0f);
-        g.setColour(padFill);
-        g.fillRoundedRectangle(innerPad, 4.0f);
+        // Brilho do pad aceso: gradiente do centro para as margens
+        if (stepActive) {
+            g.setColour(grpCol.withAlpha(0.22f));
+            g.fillRoundedRectangle(r.expanded(1.5f), 7.0f);
+        }
+        juce::ColourGradient pg(padFill.brighter(0.18f), innerPad.getCentreX(), innerPad.getY(),
+                                padFill.darker(0.22f), innerPad.getCentreX(), innerPad.getBottom(), false);
+        g.setGradientFill(pg);
+        g.fillRoundedRectangle(innerPad, 5.0f);
 
-        // Top LED indicator jewel inside step pad
-        juce::Rectangle<float> ledBar(innerPad.getX() + 10.0f, innerPad.getY() + 6.0f, innerPad.getWidth() - 20.0f, 7.0f);
+        const juce::Rectangle<float> ledBar(innerPad.getX() + 12.0f, innerPad.getY() + 7.0f, innerPad.getWidth() - 24.0f, 7.0f);
         g.setColour(isPlayhead ? juce::Colour(0xff38ff9c) : (stepActive ? juce::Colours::white : juce::Colour(0xff262c34)));
         g.fillRoundedRectangle(ledBar, 2.5f);
 
-        // Step Number (1..16)
-        g.setFont(juce::Font(juce::FontOptions(18.0f, juce::Font::bold)));
-        g.setColour((stepActive || isPlayhead) ? juce::Colours::black : grpCol.withAlpha(0.9f));
-        g.drawText(juce::String(s + 1), innerPad.reduced(0.0f, 16.0f), juce::Justification::centredTop, false);
-
-        // Velocity / Substep badge at bottom of pad
         if (stepActive) {
-            juce::String tag = hasFlam ? "FLAM" : (cell.velocity > 95 ? "ACC" : (cell.velocity < 65 ? "WEAK" : "ON"));
-            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+            const juce::String tag = hasFlam ? "FLAM" : (cell.velocity > 95 ? "ACC" : (cell.velocity < 65 ? "WEAK" : "ON"));
+            g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
             g.setColour(juce::Colours::black.withAlpha(0.88f));
-            g.drawText(tag, innerPad.reduced(2.0f, 5.0f), juce::Justification::centredBottom, false);
+            g.drawText(tag, innerPad.reduced(2.0f, 6.0f), juce::Justification::centredBottom, false);
         }
 
         g.setColour(isPlayhead ? juce::Colours::white : grpCol.withAlpha(stepActive ? 1.0f : 0.35f));
-        g.drawRoundedRectangle(innerPad, 4.0f, isPlayhead ? 2.2f : 1.2f);
+        g.drawRoundedRectangle(innerPad, 5.0f, isPlayhead ? 2.2f : 1.2f);
     }
+
+    // Chavetas de tempo do compasso por baixo dos pads (grupos de quatro passos)
+    for (int grp = 0; grp < 4; ++grp) {
+        const auto a = stepPadRects[static_cast<size_t>(grp * 4)];
+        const auto b = stepPadRects[static_cast<size_t>(grp * 4 + 3)];
+        g.setColour(kGroupColours[grp].withAlpha(0.85f));
+        g.drawHorizontalLine(900, static_cast<float>(a.getX() + 6), static_cast<float>(b.getRight() - 6));
+        g.drawVerticalLine(a.getX() + 6, 895.0f, 900.0f);
+        g.drawVerticalLine(b.getRight() - 6, 895.0f, 900.0f);
+        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        g.setColour(labelCol);
+        g.drawText(tr("BEAT ", "TEMPO ") + juce::String(grp + 1), a.getX(), 904, b.getRight() - a.getX(), 16,
+                   juce::Justification::centred, false);
+    }
+
+    // Etiqueta do botao de arranque
+    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    g.setColour(juce::Colour(0xffa9b3be));
+    g.drawText(tr("SPACE BAR", "BARRA DE ESPA\303\207O"), 52, 888, 166, 14, juce::Justification::centred, false);
 }
